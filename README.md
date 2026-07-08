@@ -1,6 +1,17 @@
-# ArthroExtract
+# Sherborn
 
-ArthroExtract is an AI-assisted platform for extracting structured taxonomic knowledge from scientific literature.
+Sherborn is an AI-assisted platform for extracting structured, evidence-based
+taxonomic knowledge from scientific literature.
+
+Named after Charles Davies Sherborn, compiler of the *Index Animalium*.
+
+## Core philosophy
+
+Sherborn does not treat LLM or rule-based extractor output as fact. Extractors
+produce **Claims** -- typed, confidence-scored, evidence-backed hypotheses --
+which only become validated knowledge after review:
+
+    Document -> Parser -> Extractors -> Claims -> Validation -> Knowledge
 
 ## Objectives
 

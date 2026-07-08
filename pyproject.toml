@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sherborn"
+version = "0.1.0"
+description = "AI-assisted platform for extracting structured, evidence-based taxonomic knowledge from scientific literature."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [
+    { name = "Marco Gaiani" }
+]
+
+dependencies = [
+    "pydantic>=2.0",
+    "typer>=0.12",
+    "rich>=13.0",
+    "rapidfuzz>=3.0",
+    "pandas>=2.0",
+    "markitdown"
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["sherborn*"]
