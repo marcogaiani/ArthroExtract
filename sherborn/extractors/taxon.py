@@ -33,8 +33,13 @@ _GENUS_RE = re.compile(
 # "Agamopus lampros Bates, 1887"
 # "Ateuchus aeneomicans (Harold, 1868)"
 # "Ateuchus calcaratus"                      <- name only (incomplete)
+# "Tenagobia ( Romanogobia ) bolivariana Canejo & Moreira, sp. nov."
+#   -- optional subgenus between genus and species; docling sometimes
+#      renders the parens with internal spaces, hence \s* inside them.
 _SPECIES_RE = re.compile(
-    r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+)\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+)"
+    r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+)"
+    r"(?:\s*\(\s*(?P<subgenus>[A-Z][A-Za-zëïöäüÀ-ÿ]+)\s*\))?"
+    r"\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+)"
     r"(\s+\((?P<paren_author>.+?),\s*(?P<paren_year>\d{4})\)"
     r"|\s+(?P<author>[A-ZÀ-ÿ].+?),\s*(?P<year>\d{4})"
     r")?$"
@@ -175,11 +180,16 @@ _TYPE_LOCALITY_RE = re.compile(
 
 
 # "Belostoma zecai Stefanello, new species" / "... Stefanello sp. nov."
+# "Tenagobia ( Romanogobia ) bolivariana Canejo & Moreira, sp. nov."
+#   -- author group allows spaces/"&"/"et al." (excludes only the comma
+#      that separates it from "sp. nov."), not just a single bare surname.
 # No year present at all -- the paper itself IS the original description,
 # more reliable signal than year/author matching against doc metadata.
 _NEW_SPECIES_RE = re.compile(
-    r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+)\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+)\s+"
-    r"(?P<author>[A-ZÀ-ÿ][\w.\-]*?),?\s*"
+    r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+)"
+    r"(?:\s*\(\s*(?P<subgenus>[A-Z][A-Za-zëïöäüÀ-ÿ]+)\s*\))?"
+    r"\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+)\s+"
+    r"(?P<author>[A-ZÀ-ÿ][^,]*?),?\s*"
     r"(?:new species|sp\.\s*nov\.?|spec\.\s*nov\.?|gen\.\s*et\s*sp\.\s*nov\.?)$",
     re.IGNORECASE,
 )
@@ -189,6 +199,10 @@ class ClassifiedName:
     kind: TaxonNameKind
     text: str
     genus: str | None = None
+    # Captured when present (e.g. "Tenagobia (Romanogobia) bolivariana")
+    # but deliberately left out of the built scientific_name -- see
+    # _build_scientific_name.
+    subgenus: str | None = None
     species: str | None = None
     authorship: str | None = None
     year: int | None = None
@@ -244,6 +258,7 @@ class TaxonHeadingClassifier:
                 kind=TaxonNameKind.SPECIES,
                 text=text,
                 genus=new_species_match.group("genus"),
+                subgenus=new_species_match.group("subgenus"),
                 species=new_species_match.group("species"),
                 authorship=new_species_match.group("author").strip(),
                 year=None,  # not present in "new species"/"sp. nov." headings
@@ -269,12 +284,14 @@ class TaxonHeadingClassifier:
                     kind=TaxonNameKind.INCOMPLETE,
                     text=text,
                     genus=species_match.group("genus"),
+                    subgenus=species_match.group("subgenus"),
                     species=species_match.group("species"),
                 )
             return ClassifiedName(
                 kind=TaxonNameKind.SPECIES,
                 text=text,
                 genus=species_match.group("genus"),
+                subgenus=species_match.group("subgenus"),
                 species=species_match.group("species"),
                 authorship=author.strip() if author else None,
                 year=int(year_str) if year_str else None,
@@ -609,6 +626,10 @@ def _surname_in(authorship: str, document_author: str) -> bool:
 
 
 def _build_scientific_name(result: ClassifiedName) -> str:
+    # Deliberately drops result.subgenus -- the gazetteer CSV and every
+    # other claim in the corpus key on the plain "Genus species" binomial,
+    # not "Genus (Subgenus) species". The original text (with subgenus) is
+    # still preserved in the claim's evidence.
     if result.genus and result.species:
         return f"{result.genus} {result.species}"
     if result.genus:
