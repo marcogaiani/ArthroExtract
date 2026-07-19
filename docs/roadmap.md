@@ -25,9 +25,11 @@ through this list on real data.
       classification (`sherborn/bibliography/`)
 - [x] CSV export script wiring the above into one run
       (`scripts/export_taxon_claims.py`)
-- [ ] **Taxon reference CSV** — the gazetteer requires one and none exists in
-      the repo yet; this is the current hard blocker to running the pipeline
-      end-to-end
+- [x] **Taxon reference CSV** — `data/taxonomy/venezuela_taxa.csv` (~21,700
+      rows: ~14,500 species, ~4,000 genera), gitignored-adjacent but tracked
+      since it's curated reference data, not raw copyrighted source. Pipeline
+      confirmed running end-to-end against it as of 2026-07-19 across all 5
+      converted documents in `data/md/`.
 - [ ] Validation step — claims currently have a `status` field
       (`PROPOSED`/etc.) but no actual review/validation workflow exists
 - [ ] LLM-assisted extraction layer (`sherborn/llm/`) — currently an empty
@@ -37,6 +39,28 @@ through this list on real data.
       export path (the actual end goal) doesn't exist yet
 - [ ] Test coverage for the extractor/gazetteer/bibliography modules — tests
       currently only cover the Markdown parser and Document model
+
+### First end-to-end run — findings (2026-07-19)
+
+- Gazetteer exact/fuzzy matching confirmed working correctly where the CSV
+  has coverage (e.g. `12-Morales-3241` and `Belostoma_zecai`, both
+  Heteroptera, returned real `known`/`possible_match` hits).
+- The Scarabaeidae/dung-beetle catalogue (202 claims) came back almost
+  entirely `gazetteer_status: new` — this is correct, not a bug:
+  `venezuela_taxa.csv` currently has zero Coleoptera entries at all (it's
+  dominated by Lepidoptera, Heteroptera, Auchenorrhyncha, and Odonata).
+  Coleoptera coverage is a data gap, not an extraction gap — relevant if a
+  GBIF Taxonomic Backbone fallback (discussed separately) gets prioritized.
+- Citation-line parsing (`sherborn/bibliography/extractor.py`) only
+  successfully parsed title/year/authors for one of the five documents (the
+  EJT-formatted Scarabaeidae catalogue). The other three journal formats
+  returned `None` for all three fields, which silently disables the
+  `original_description` document-role override for those documents. Not
+  yet fixed.
+- `data/md/scarabaeidae_docling.md` and
+  `data/md/2677-Article_Text-11743-1-10-20241010_docling.md` are two
+  conversions of the same underlying paper (same DOI, same claim output) —
+  worth de-duplicating in `data/md/` at some point.
 
 ## Phase 2 — Additional document sources
 
