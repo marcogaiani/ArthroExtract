@@ -67,6 +67,7 @@ _SECTION_KIND_MAP = {
     "distribution": "distribution",
     "actual distribution": "distribution",
     "material examined": "material_examined",
+    "type material": "material_examined",
     "type material examined": "material_examined",
     "material examined from venezuela in cemt": "material_examined",
     "additional material": "material_examined",

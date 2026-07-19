@@ -9,6 +9,7 @@ from sherborn.extractors.taxon import TaxonExtractor
 from sherborn.extractors.candidate_references import CandidateReferenceExtractor
 from sherborn.taxonomy.gazetteer import TaxonGazetteer
 from sherborn.bibliography.extractor import extract_doi, parse_citation_line
+from sherborn.exporters.bibtex import build_bibtex_entry
 
 FIELDNAMES = [
     "scientific_name",
@@ -75,7 +76,8 @@ def main() -> None:
         print("    python scripts/export_taxon_claims.py <markdown_file> <taxon_csv> <output_prefix>")
         print(
             "Writes <output_prefix>_claims.csv, "
-            "<output_prefix>_venezuela_claims.csv, and "
+            "<output_prefix>_venezuela_claims.csv, "
+            "<output_prefix>.bib, and "
             "<output_prefix>_candidate_references.csv"
         )
         sys.exit(1)
@@ -138,6 +140,20 @@ def main() -> None:
         for claim in venezuela_claims:
             writer.writerow(_claim_row(claim))
     print(f"Wrote {len(venezuela_claims)} Venezuela-flagged claims to {venezuela_path}")
+
+    # Every distinct taxon in the document, not just the Venezuela-flagged
+    # subset -- so a name added to Drupal's taxonomy later still links
+    # back to this paper via keyword match without reprocessing it.
+    keywords = sorted({c.scientific_name for c in claims if c.scientific_name})
+    bibtex_entry = build_bibtex_entry(
+        doi=doi,
+        citation=citation,
+        keywords=keywords,
+        fallback_key=output_prefix.name,
+    )
+    bibtex_path = output_prefix.with_name(output_prefix.name + ".bib")
+    bibtex_path.write_text(bibtex_entry, encoding="utf-8")
+    print(f"Wrote bibliography with {len(keywords)} keywords to {bibtex_path}")
 
     candidates = CandidateReferenceExtractor().extract(claims)
     candidates_path = output_prefix.with_name(
