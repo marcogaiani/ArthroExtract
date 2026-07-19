@@ -115,6 +115,10 @@ _BLOCK_TERMINATOR_HEADINGS = {
     "references",
     "conclusion",
     "conclusions",
+    # Spanish -- validated against a real document
+    "discusión",
+    "agradecimientos",
+    "literatura citada",
 }
 # e.g. "Distribution. This species is known only from..." or
 # "Material examined : BRAZIL, ..." (note: real documents sometimes have
@@ -138,6 +142,13 @@ KNOWN_SECTION_LABELS = set(_SECTION_KIND_MAP.keys()) | {
     "material and methods",
     "results",
     "monograph",
+    # Spanish equivalents -- validated against a real document. Some of
+    # these (e.g. "literatura citada") are two capitalized+lowercase words
+    # and would otherwise be misread as a bare "Genus species" binomial by
+    # _SPECIES_RE.
+    "discusión",
+    "agradecimientos",
+    "literatura citada",
 }
 
 # "... Type locality: Venezuela: Bolívar: Río Caura, ..." -- captures up to
@@ -308,6 +319,14 @@ class TaxonExtractor:
 
         for i, (node, result, _text) in enumerate(classified):
             if result is None or result.kind is TaxonNameKind.NOT_A_TAXON:
+                continue
+
+            # A bare "Author, Year: page." fragment with no attached name
+            # (matched by _AUTHOR_FRAGMENT_RE) carries no taxonomic name at
+            # all -- it's a synonymy citation, not a species. It's already
+            # captured as text in the parent species' synonymy_text via
+            # _apply_venezuela_flags, so it doesn't need its own claim.
+            if result.kind is TaxonNameKind.INCOMPLETE and not result.genus:
                 continue
 
             if result.kind is TaxonNameKind.GENUS:
