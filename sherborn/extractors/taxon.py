@@ -316,9 +316,20 @@ class TaxonExtractor:
 
         claims: list[TaxonClaim] = []
         current_genus: str | None = None
+        # Scientific name of the most recent Heading-level species account
+        # while still inside its synonymy block (before its first
+        # recognized content section) -- any bare name found on a
+        # Paragraph/BulletList node in that span is a synonym combination
+        # of this name, not an independent species. None outside any such
+        # span.
+        synonymy_zone_heading: str | None = None
 
-        for i, (node, result, _text) in enumerate(classified):
+        for i, (node, result, text) in enumerate(classified):
             if result is None or result.kind is TaxonNameKind.NOT_A_TAXON:
+                if synonymy_zone_heading is not None and _is_section_boundary(
+                    node, result, text
+                ):
+                    synonymy_zone_heading = None
                 continue
 
             # A bare "Author, Year: page." fragment with no attached name
@@ -339,9 +350,24 @@ class TaxonExtractor:
                 TaxonNameKind.SPECIES,
             ) else 0.4  # INCOMPLETE: flagged low, needs manual review
 
-            parent_name = current_genus if result.kind is not TaxonNameKind.GENUS else None
-            if result.kind is TaxonNameKind.INCOMPLETE and result.genus:
-                parent_name = result.genus
+            is_synonym = (
+                synonymy_zone_heading is not None
+                and not isinstance(node, Heading)
+                and scientific_name != synonymy_zone_heading
+            )
+
+            if result.kind is TaxonNameKind.GENUS:
+                parent_name = None
+            elif is_synonym:
+                # Listed within another species' synonymy block -- its
+                # parent is that species' currently accepted name, not a
+                # genus.
+                parent_name = synonymy_zone_heading
+            else:
+                # No enclosing "Genus X Author, Year" heading was seen
+                # (current_genus), so fall back to the genus already
+                # extracted from this name's own binomial.
+                parent_name = current_genus or result.genus
 
             claim = TaxonClaim(
                 scientific_name=scientific_name,
@@ -357,6 +383,7 @@ class TaxonExtractor:
                 parent_name=parent_name,
                 confidence=confidence,
                 extractor="TaxonExtractor",
+                taxonomic_status="synonym" if is_synonym else None,
             )
             claim.evidence.append(
                 Evidence(
@@ -379,7 +406,10 @@ class TaxonExtractor:
                 if lookup.score is not None:
                     claim.gazetteer_score = lookup.score
 
-            if claim.rank == "species":
+            # A synonym listed inside another species' synonymy block isn't
+            # its own account -- it has no Material Examined/Distribution
+            # of its own to scan for.
+            if claim.rank == "species" and not is_synonym:
                 _apply_venezuela_flags(claim, classified, i)
 
                 any_venezuela = any(
@@ -429,9 +459,43 @@ class TaxonExtractor:
                         roles = ["original_description"]
                     claim.document_roles = roles
 
+            # A Heading-level species account opens (or re-opens) a
+            # synonymy zone: names found on Paragraph/BulletList nodes
+            # before the next recognized section belong to this account's
+            # synonymy list, not to a new species.
+            if isinstance(node, Heading) and claim.rank == "species":
+                synonymy_zone_heading = scientific_name
+
             claims.append(claim)
 
         return claims
+
+
+def _is_section_boundary(node: object, result: ClassifiedName | None, text: str) -> bool:
+    """
+    True if this node marks a recognized content section (Material
+    Examined, Distribution, etc., whether as a standalone heading or an
+    inline "Label. ..." paragraph) or back matter (Discussion/References/
+    etc.) -- any of which end a synonymy zone. Mirrors the boundary checks
+    in _apply_venezuela_flags, kept separate since it answers a different
+    question (does the *zone* end here) rather than building content text.
+    """
+    if result is None:
+        return False
+
+    clean_text = html.unescape(text)
+    normalized = re.sub(r"\s+", " ", clean_text).strip().lower()
+
+    if isinstance(node, Heading) and normalized in _BLOCK_TERMINATOR_HEADINGS:
+        return True
+
+    if result.kind is TaxonNameKind.NOT_A_TAXON:
+        if normalized in _SECTION_KIND_MAP:
+            return True
+        if _INLINE_SECTION_RE.match(clean_text.strip()):
+            return True
+
+    return False
 
 
 def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int) -> None:

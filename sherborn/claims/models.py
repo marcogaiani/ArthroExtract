@@ -31,6 +31,11 @@ class TaxonClaim(Claim):
     year: int | None = None
     original_combination: bool | None = None
     parent_name: str | None = None
+    # "synonym" when this name was found listed within another species'
+    # synonymy block (parent_name then points at that species' currently
+    # accepted name, not at a genus). None means normal treatment -- this
+    # is not a claim that the name is the accepted/valid one.
+    taxonomic_status: str | None = None
     claim_type: ClaimType = ClaimType.TAXON
     gazetteer_status: str | None = None   # "known" | "possible_match" | "new"
     gazetteer_match: str | None = None    # matched CSV term_name, if any
