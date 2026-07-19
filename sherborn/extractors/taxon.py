@@ -115,6 +115,11 @@ _BLOCK_TERMINATOR_HEADINGS = {
     "references",
     "conclusion",
     "conclusions",
+    # Organizational dividers within Results, not part of any species'
+    # own account -- e.g. "## New records" following a "New species"
+    # subsection.
+    "new species",
+    "new records",
     # Spanish -- validated against a real document
     "discusión",
     "agradecimientos",
@@ -142,6 +147,13 @@ KNOWN_SECTION_LABELS = set(_SECTION_KIND_MAP.keys()) | {
     "material and methods",
     "results",
     "monograph",
+    # Two-word capitalized+lowercase organizational dividers within a
+    # Results section (e.g. splitting newly-described species from
+    # records of already-known ones) -- would otherwise be misread as a
+    # bare "Genus species" binomial by _SPECIES_RE, same failure mode as
+    # "Literatura citada" below.
+    "new species",
+    "new records",
     # Spanish equivalents -- validated against a real document. Some of
     # these (e.g. "literatura citada") are two capitalized+lowercase words
     # and would otherwise be misread as a bare "Genus species" binomial by
