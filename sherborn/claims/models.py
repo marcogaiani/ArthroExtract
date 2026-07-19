@@ -1,43 +1,19 @@
 from __future__ import annotations
-
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
-
 from .enums import ClaimMethod, ClaimStatus, ClaimType
-
-
-# ============================================================
-# Evidence
-# ============================================================
 
 @dataclass(slots=True)
 class Evidence:
-    """
-    Evidence supporting a claim.
-
-    Points at a specific node by its stable id (Node.id), not by list
-    position -- node order can shift on reparse, which would silently
-    break a position-based reference.
-    """
-
     document_id: UUID
     node_id: UUID
     text: str
     page: int | None = None
     line: int | None = None
 
-
-# ============================================================
-# Base Claim
-# ============================================================
-
 @dataclass(slots=True)
 class Claim:
-    """
-    Base class for every extracted claim.
-    """
-
     id: UUID = field(default_factory=uuid4)
     claim_type: ClaimType = ClaimType.METADATA
     confidence: float = 1.0
@@ -47,24 +23,31 @@ class Claim:
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     evidence: list[Evidence] = field(default_factory=list)
 
-
-# ============================================================
-# Typed claims
-# ============================================================
-# Claim alone has nowhere to put the actual extracted content --
-# it can say *that* something is a TAXON claim but not *what* the
-# taxon is. Mirror the Node/Heading/Paragraph pattern from
-# document/models.py: one subclass per ClaimType, added as its
-# extractor gets built. Don't pre-build empty ones for types you
-# haven't started on yet -- these two are the pattern to copy.
-
 @dataclass(slots=True)
 class TaxonClaim(Claim):
     scientific_name: str = ""
     rank: str | None = None
     authorship: str | None = None
+    year: int | None = None
+    original_combination: bool | None = None
+    parent_name: str | None = None
     claim_type: ClaimType = ClaimType.TAXON
-
+    gazetteer_status: str | None = None   # "known" | "possible_match" | "new"
+    gazetteer_match: str | None = None    # matched CSV term_name, if any
+    gazetteer_score: float | None = None  # fuzzy score, only for possible_match
+    # Venezuela occurrence flags -- None means the relevant section
+    # wasn't found at all in the document (not "false"/absent).
+    type_locality_text: str | None = None
+    described_from_venezuela: bool | None = None
+    material_examined_text: str | None = None
+    material_examined_venezuela: bool | None = None
+    distribution_text: str | None = None
+    broad_distribution_venezuela: bool | None = None
+    synonymy_text: str | None = None
+    # What THIS document itself contributed for this species -- e.g.
+    # ["catalogue"], ["original_description"] -- distinct from the
+    # embedded citation history (other papers cited within synonymy_text).
+    document_roles: list[str] = field(default_factory=list)
 
 @dataclass(slots=True)
 class LocalityClaim(Claim):

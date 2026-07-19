@@ -34,5 +34,8 @@ htmlcov/
 # Data cache
 data/cache/
 
+# Raw source PDFs (not committed)
+data/input/
+
 # Temporary files
 *.tmp

@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import csv
+import sys
+from pathlib import Path
+
+from sherborn.document.markdown import MarkdownBuilder
+from sherborn.extractors.taxon import TaxonExtractor
+from sherborn.extractors.candidate_references import CandidateReferenceExtractor
+from sherborn.taxonomy.gazetteer import TaxonGazetteer
+from sherborn.bibliography.extractor import extract_doi, parse_citation_line
+
+FIELDNAMES = [
+    "scientific_name",
+    "rank",
+    "parent_name",
+    "authorship",
+    "year_authorship",
+    "original_combination",
+    "described_from_venezuela",
+    "type_locality_text",
+    "material_examined_venezuela",
+    "material_examined_text",
+    "broad_distribution_venezuela",
+    "distribution_text",
+    "document_roles",
+    "confidence",
+    "gazetteer_status",
+    "gazetteer_match",
+    "gazetteer_score",
+    "evidence_text",
+]
+
+CANDIDATE_FIELDNAMES = ["authors_raw", "year", "role", "cited_species", "n_species"]
+
+
+def main() -> None:
+    if len(sys.argv) != 4:
+        print("Usage:")
+        print("    python scripts/export_taxon_claims.py <markdown_file> <taxon_csv> <output_prefix>")
+        print("Writes <output_prefix>_claims.csv and <output_prefix>_candidate_references.csv")
+        sys.exit(1)
+
+    markdown_path = Path(sys.argv[1])
+    taxon_csv_path = Path(sys.argv[2])
+    output_prefix = Path(sys.argv[3])
+
+    raw_text = markdown_path.read_text(encoding="utf-8")
+    doi = extract_doi(raw_text)
+    citation = parse_citation_line(raw_text)
+
+    document_title = citation["title"] if citation else None
+    document_year = citation["year"] if citation else None
+    # Author surname matching for the original_description override is
+    # best-effort against the parsed citation-line author string -- split
+    # crudely on common separators. Journal-specific formatting means this
+    # may need adjustment per document; not a general solution yet.
+    document_authors: list[str] = []
+    if citation and citation["authors"]:
+        import re
+
+        document_authors = [
+            a.strip() for a in re.split(r",|&", citation["authors"]) if a.strip()
+        ]
+
+    print(f"DOI: {doi}")
+    print(f"Title: {document_title}")
+    print(f"Year: {document_year}")
+    print(f"Authors (parsed): {document_authors}")
+    print()
+
+    document = MarkdownBuilder().build(markdown_path)
+
+    gazetteer = TaxonGazetteer(taxon_csv_path)
+    extractor = TaxonExtractor(
+        gazetteer=gazetteer,
+        document_title=document_title,
+        document_authors=document_authors,
+        document_year=document_year,
+    )
+    claims = extractor.extract(document)
+
+    claims_path = output_prefix.with_name(output_prefix.name + "_claims.csv")
+    with claims_path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
+        writer.writeheader()
+        for claim in claims:
+            writer.writerow(
+                {
+                    "scientific_name": claim.scientific_name,
+                    "rank": claim.rank,
+                    "parent_name": claim.parent_name,
+                    "authorship": claim.authorship,
+                    "year_authorship": claim.year,
+                    "original_combination": claim.original_combination,
+                    "described_from_venezuela": claim.described_from_venezuela,
+                    "type_locality_text": claim.type_locality_text,
+                    "material_examined_venezuela": claim.material_examined_venezuela,
+                    "material_examined_text": claim.material_examined_text,
+                    "broad_distribution_venezuela": claim.broad_distribution_venezuela,
+                    "distribution_text": claim.distribution_text,
+                    "document_roles": "; ".join(claim.document_roles),
+                    "confidence": claim.confidence,
+                    "gazetteer_status": claim.gazetteer_status,
+                    "gazetteer_match": claim.gazetteer_match,
+                    "gazetteer_score": claim.gazetteer_score,
+                    "evidence_text": claim.evidence[0].text if claim.evidence else "",
+                }
+            )
+    print(f"Wrote {len(claims)} claims to {claims_path}")
+
+    candidates = CandidateReferenceExtractor().extract(claims)
+    candidates_path = output_prefix.with_name(
+        output_prefix.name + "_candidate_references.csv"
+    )
+    with candidates_path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=CANDIDATE_FIELDNAMES)
+        writer.writeheader()
+        for c in sorted(candidates, key=lambda c: -len(c.cited_species)):
+            writer.writerow(
+                {
+                    "authors_raw": c.authors_raw,
+                    "year": c.year,
+                    "role": c.role,
+                    "cited_species": "; ".join(c.cited_species),
+                    "n_species": len(c.cited_species),
+                }
+            )
+    print(f"Wrote {len(candidates)} candidate references to {candidates_path}")
+
+
+if __name__ == "__main__":
+    main()
+

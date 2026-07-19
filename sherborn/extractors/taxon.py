@@ -1,0 +1,509 @@
+from __future__ import annotations
+
+import html
+import re
+from dataclasses import dataclass
+from enum import Enum, auto
+
+from sherborn.claims.models import Evidence, TaxonClaim
+from sherborn.document.models import BulletList, Document, Heading, Paragraph
+from sherborn.taxonomy.gazetteer import GazetteerMatchStatus, TaxonGazetteer
+from sherborn.bibliography.document_roles import classify_document_roles
+
+
+class TaxonNameKind(Enum):
+    GENUS = auto()
+    SPECIES = auto()
+    INCOMPLETE = auto()  # matched a fragment, e.g. name-only or author-only
+    NOT_A_TAXON = auto()
+
+
+# KNOWN_SECTION_LABELS is derived below, right after _SECTION_KIND_MAP,
+# so the two can never drift out of sync again (a real bug found during
+# testing: "Comentarios taxonómicos" was excluded from section grouping
+# but NOT from taxon-name classification, since the two lists were
+# defined and maintained separately).
+
+# "Genus Ateuchus Weber, 1801" / "Genus Bdelyropsis Pereira et al. , 1960"
+_GENUS_RE = re.compile(
+    r"^Genus\s+(?P<genus>[A-Z][A-Za-zëïöäüÀ-ÿ']+)\s+"
+    r"(?P<author>.+?),\s*(?P<year>\d{4})$"
+)
+
+# "Agamopus lampros Bates, 1887"
+# "Ateuchus aeneomicans (Harold, 1868)"
+# "Ateuchus calcaratus"                      <- name only (incomplete)
+_SPECIES_RE = re.compile(
+    r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+)\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+)"
+    r"(\s+\((?P<paren_author>.+?),\s*(?P<paren_year>\d{4})\)"
+    r"|\s+(?P<author>[A-ZÀ-ÿ].+?),\s*(?P<year>\d{4})"
+    r")?$"
+)
+
+# "LeConte, 1859 Fig. 15B" -- author/year fragment with no name attached.
+# Matched separately since it starts with a capitalized surname, not a
+# binomial, and would otherwise be misread as a bare genus.
+_AUTHOR_FRAGMENT_RE = re.compile(r"^[A-ZÀ-ÿ][\w.\-]*,\s*\d{4}\b")
+
+# Maps the many section-label variants seen in the real corpus onto a
+# small fixed set of section kinds, so downstream code doesn't need to
+# know every literal label string. Covers English (EJT catalogue
+# convention: standalone headings), Spanish (Neotropica convention:
+# these are NEVER headings, only run-in labels -- see _INLINE_SECTION_RE
+# below), and first-pass German/French/Portuguese translations.
+#
+# WARNING: only English and Spanish have been checked against a real
+# document. German/French/Portuguese entries are standard taxonomic
+# convention, not yet validated against actual docling output in those
+# languages -- capitalization, exact phrasing, and inline-vs-heading
+# placement may all differ once tested against a real document.
+_SECTION_KIND_MAP = {
+    # English
+    "distribution": "distribution",
+    "actual distribution": "distribution",
+    "material examined": "material_examined",
+    "type material examined": "material_examined",
+    "material examined from venezuela in cemt": "material_examined",
+    "additional material": "material_examined",
+    "paratype": "material_examined",
+    "paratypes": "material_examined",
+    "holotype": "material_examined",
+    "literature record": "literature",
+    "literature records": "literature",
+    "subregion of venezuela": "subregion",
+    "subregions of venezuela": "subregion",
+    "remarks": "remarks",
+    # Spanish -- validated against a real document
+    "distribución": "distribution",
+    "distribución y microhábitats": "distribution",
+    "material examinado": "material_examined",
+    "otro material examinado": "material_examined",
+    "comentarios taxonómicos": "remarks",
+    # German -- UNVALIDATED, standard convention only
+    "verbreitung": "distribution",
+    "untersuchtes material": "material_examined",
+    "typmaterial": "material_examined",
+    "paratypen": "material_examined",
+    "holotypus": "material_examined",
+    "bemerkungen": "remarks",
+    "anmerkungen": "remarks",
+    # French -- UNVALIDATED, standard convention only
+    "matériel examiné": "material_examined",
+    "matériel type examiné": "material_examined",
+    "remarques": "remarks",
+    # Portuguese -- UNVALIDATED, standard convention only
+    "distribuição": "distribution",
+    "material examinado": "material_examined",  # same spelling as Spanish
+    "material tipo examinado": "material_examined",
+    "comentários": "remarks",
+    "observações": "remarks",
+}
+
+# Headings that end a species block even though they aren't a
+# recognized content section -- without this, the LAST species account
+# in a document has no "next taxon" to stop at, and the block scan would
+# otherwise run straight through Discussion/Acknowledgments/References,
+# picking up unrelated text (found via real testing: a Discussion
+# sentence about two different species leaked "Venezuela" into the
+# preceding, unrelated species' block).
+_BLOCK_TERMINATOR_HEADINGS = {
+    "discussion",
+    "acknowledgments",
+    "acknowledgements",
+    "authors' contributions",
+    "author contributions",
+    "references",
+    "conclusion",
+    "conclusions",
+}
+# e.g. "Distribution. This species is known only from..." or
+# "Material examined : BRAZIL, ..." (note: real documents sometimes have
+# a space before the colon -- OCR/docling artifact, not consistent).
+# Longest labels first so "distribución y microhábitats" matches before
+# the shorter "distribución" would truncate it.
+_INLINE_SECTION_RE = re.compile(
+    r"^(" + "|".join(sorted(_SECTION_KIND_MAP.keys(), key=len, reverse=True)) + r")"
+    r"\s*[.:]\s*(.*)$",
+    re.IGNORECASE,
+)
+
+# Every label recognized for section-grouping, PLUS front-matter labels
+# that only need to be excluded from taxon classification (no content
+# grouping needed for these). Single source of truth -- checked first in
+# classify() so none of these are ever misread as a taxon name, and kept
+# in lockstep with _SECTION_KIND_MAP so a label can't be excluded from one
+# purpose but not the other.
+KNOWN_SECTION_LABELS = set(_SECTION_KIND_MAP.keys()) | {
+    "introduction",
+    "material and methods",
+    "results",
+    "monograph",
+}
+
+# "... Type locality: Venezuela: Bolívar: Río Caura, ..." -- captures up to
+# the next period. Country is always the first token before the next colon.
+# Multilingual (English/Spanish validated in practice; German/French/
+# Portuguese are UNVALIDATED standard-convention guesses, same caveat as
+# _SECTION_KIND_MAP above).
+_TYPE_LOCALITY_RE = re.compile(
+    r"(?:Type locality|Localidad t[íi]pica|Typuslokalit[äa]t|Localit[ée] type|"
+    r"Localidade[ -]tipo)\s*:\s*([^.]+)\."
+)
+
+
+# "Belostoma zecai Stefanello, new species" / "... Stefanello sp. nov."
+# No year present at all -- the paper itself IS the original description,
+# more reliable signal than year/author matching against doc metadata.
+_NEW_SPECIES_RE = re.compile(
+    r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+)\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+)\s+"
+    r"(?P<author>[A-ZÀ-ÿ][\w.\-]*?),?\s*"
+    r"(?:new species|sp\.\s*nov\.?|spec\.\s*nov\.?|gen\.\s*et\s*sp\.\s*nov\.?)$",
+    re.IGNORECASE,
+)
+
+@dataclass(slots=True)
+class ClassifiedName:
+    kind: TaxonNameKind
+    text: str
+    genus: str | None = None
+    species: str | None = None
+    authorship: str | None = None
+    year: int | None = None
+    # True  = "Genus species Author, Year"   (original combination)
+    # False = "Genus species (Author, Year)" (subsequent combination --
+    #          species moved out of the genus it was originally described in)
+    # None  = unknown (INCOMPLETE fragments, or genus-rank names, where
+    #          the original/subsequent distinction doesn't apply the same way)
+    original_combination: bool | None = None
+    # True only when the heading itself says "new species"/"sp. nov." --
+    # a much more reliable signal that THIS document is the original
+    # description than year/author matching against document metadata.
+    is_new_species: bool = False
+
+
+class TaxonHeadingClassifier:
+    """
+    Classifies a single line of text (from a Heading or Paragraph node) as
+    a genus name, species name, an incomplete fragment, or not a taxon at
+    all.
+
+    Built against real docling markdown output, not a CommonMark spec --
+    see conversation notes: species/genus/section labels can all render
+    at the same heading level, and some genus lines never become headings
+    at all, so this must inspect text content rather than node type/level.
+    """
+
+    def classify(self, raw_text: str) -> ClassifiedName:
+        text = html.unescape(raw_text).strip()
+        normalized = re.sub(r"\s+", " ", text)
+
+        if normalized.lower() in KNOWN_SECTION_LABELS:
+            return ClassifiedName(TaxonNameKind.NOT_A_TAXON, text)
+
+        genus_match = _GENUS_RE.match(normalized)
+        if genus_match:
+            return ClassifiedName(
+                kind=TaxonNameKind.GENUS,
+                text=text,
+                genus=genus_match.group("genus"),
+                authorship=genus_match.group("author").strip(),
+                year=int(genus_match.group("year")),
+            )
+
+        if _AUTHOR_FRAGMENT_RE.match(normalized):
+            # Author/year with no attached name -- other half of a species
+            # heading split by a page-break artifact.
+            return ClassifiedName(TaxonNameKind.INCOMPLETE, text)
+
+        new_species_match = _NEW_SPECIES_RE.match(normalized)
+        if new_species_match:
+            return ClassifiedName(
+                kind=TaxonNameKind.SPECIES,
+                text=text,
+                genus=new_species_match.group("genus"),
+                species=new_species_match.group("species"),
+                authorship=new_species_match.group("author").strip(),
+                year=None,  # not present in "new species"/"sp. nov." headings
+                original_combination=True,  # a new species is always original
+                is_new_species=True,
+            )
+
+        species_match = _SPECIES_RE.match(normalized)
+        if species_match:
+            paren_author = species_match.group("paren_author")
+            paren_year = species_match.group("paren_year")
+            plain_author = species_match.group("author")
+            plain_year = species_match.group("year")
+
+            author = plain_author or paren_author
+            year_str = plain_year or paren_year
+
+            if author is None and year_str is None:
+                # Bare binomial, no author/year attached -- e.g. the other
+                # half of a split heading. Still useful (genus + species
+                # are known), just flagged as incomplete for review.
+                return ClassifiedName(
+                    kind=TaxonNameKind.INCOMPLETE,
+                    text=text,
+                    genus=species_match.group("genus"),
+                    species=species_match.group("species"),
+                )
+            return ClassifiedName(
+                kind=TaxonNameKind.SPECIES,
+                text=text,
+                genus=species_match.group("genus"),
+                species=species_match.group("species"),
+                authorship=author.strip() if author else None,
+                year=int(year_str) if year_str else None,
+                original_combination=paren_author is None,
+            )
+
+        return ClassifiedName(TaxonNameKind.NOT_A_TAXON, text)
+
+
+class TaxonExtractor:
+    """
+    Walks a Document's nodes and produces TaxonClaim instances for every
+    genus/species name found in Heading or Paragraph nodes.
+
+    If a TaxonGazetteer is supplied, each claim is checked against the
+    arthropoda.net taxon CSV and annotated with whether the name is
+    already known, a likely fuzzy variant of a known name, or new. For
+    groups with sparse CSV coverage (e.g. Coleoptera today), "new" is
+    the expected, useful outcome for most claims -- it is not a sign of
+    a bad match.
+    """
+
+    def __init__(
+        self,
+        gazetteer: TaxonGazetteer | None = None,
+        document_title: str | None = None,
+        document_authors: list[str] | None = None,
+        document_year: int | None = None,
+    ) -> None:
+        self._classifier = TaxonHeadingClassifier()
+        self._gazetteer = gazetteer
+        self._document_roles = classify_document_roles(document_title or "")
+        self._document_authors = document_authors or []
+        self._document_year = document_year
+
+    def extract(self, document: Document) -> list[TaxonClaim]:
+        # Pass 1: classify every Heading/Paragraph/BulletList node up front,
+        # so block boundaries (next taxon name) can be found by lookahead.
+        classified: list[tuple[object, ClassifiedName | None, str]] = []
+        for node in document.nodes:
+            if isinstance(node, Heading):
+                text = node.text
+            elif isinstance(node, Paragraph):
+                text = node.text
+            elif isinstance(node, BulletList):
+                text = " ".join(node.items)
+            else:
+                classified.append((node, None, ""))
+                continue
+            classified.append((node, self._classifier.classify(text), text))
+
+        claims: list[TaxonClaim] = []
+        current_genus: str | None = None
+
+        for i, (node, result, _text) in enumerate(classified):
+            if result is None or result.kind is TaxonNameKind.NOT_A_TAXON:
+                continue
+
+            if result.kind is TaxonNameKind.GENUS:
+                current_genus = result.genus
+
+            scientific_name = _build_scientific_name(result)
+
+            confidence = 1.0 if result.kind in (
+                TaxonNameKind.GENUS,
+                TaxonNameKind.SPECIES,
+            ) else 0.4  # INCOMPLETE: flagged low, needs manual review
+
+            parent_name = current_genus if result.kind is not TaxonNameKind.GENUS else None
+            if result.kind is TaxonNameKind.INCOMPLETE and result.genus:
+                parent_name = result.genus
+
+            claim = TaxonClaim(
+                scientific_name=scientific_name,
+                rank="genus" if result.kind is TaxonNameKind.GENUS else "species",
+                authorship=result.authorship,
+                # "new species"/"sp. nov." headings carry no year of their
+                # own -- the document's own year applies directly, no
+                # fragile author-matching needed for this case.
+                year=result.year if result.year is not None else (
+                    self._document_year if result.is_new_species else None
+                ),
+                original_combination=result.original_combination,
+                parent_name=parent_name,
+                confidence=confidence,
+                extractor="TaxonExtractor",
+            )
+            claim.evidence.append(
+                Evidence(
+                    document_id=document.id,
+                    node_id=node.id,
+                    text=result.text,
+                )
+            )
+
+            if self._gazetteer is not None and result.kind in (
+                TaxonNameKind.GENUS,
+                TaxonNameKind.SPECIES,
+            ):
+                lookup = self._gazetteer.lookup(scientific_name, claim.rank)
+                claim.gazetteer_status = lookup.status.name.lower()
+                if lookup.matched_records:
+                    claim.gazetteer_match = ", ".join(
+                        sorted({r.term_name for r in lookup.matched_records})
+                    )
+                if lookup.score is not None:
+                    claim.gazetteer_score = lookup.score
+
+            if claim.rank == "species":
+                _apply_venezuela_flags(claim, classified, i)
+
+                any_venezuela = any(
+                    (
+                        claim.described_from_venezuela,
+                        claim.material_examined_venezuela,
+                        claim.broad_distribution_venezuela,
+                    )
+                )
+                # Applies regardless of confidence -- an INCOMPLETE
+                # fragment (confidence 0.4, e.g. a species missing its
+                # author/year from a page-split) still gets a
+                # document_role if it has real Venezuela evidence. The
+                # confidence field itself is what flags it for manual
+                # review, not exclusion from role tagging.
+                if any_venezuela or result.is_new_species:
+                    # Base roles from the document's title never include
+                    # "original_description" for a species that isn't
+                    # THIS species' own new description -- a title saying
+                    # "new species" describes ONE species in the paper,
+                    # not every Venezuela-flagged species in it. Demote
+                    # to "record" (or whatever else the title implies)
+                    # unless one of the two checks below applies.
+                    roles = [r for r in self._document_roles if r != "original_description"]
+                    if not roles:
+                        roles = ["record"]
+                    # Direct, reliable signal: the heading itself said
+                    # "new species"/"sp. nov." -- no need for fragile
+                    # year/author matching against document metadata.
+                    if result.is_new_species:
+                        roles = ["original_description"]
+                    # Fallback override for species without that explicit
+                    # marker: if this species' own authorship year matches
+                    # the document's year and its surname appears among
+                    # the document's authors, THIS document is still the
+                    # original description of that species.
+                    elif (
+                        claim.year is not None
+                        and self._document_year is not None
+                        and claim.year == self._document_year
+                        and claim.authorship
+                        and any(
+                            _surname_in(claim.authorship, author)
+                            for author in self._document_authors
+                        )
+                    ):
+                        roles = ["original_description"]
+                    claim.document_roles = roles
+
+            claims.append(claim)
+
+        return claims
+
+
+def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int) -> None:
+    """
+    Walk the block of nodes following a species-level claim (up to but not
+    including the next taxon-name node) and fill in:
+      - type_locality_text / described_from_venezuela
+      - material_examined_text / material_examined_venezuela
+      - distribution_text / broad_distribution_venezuela
+
+    The block always starts with the synonymy list (where "Type locality:"
+    lives) before any section heading appears, so text collected before
+    the first recognized section heading is treated as synonymy content.
+    """
+    section_texts: dict[str, list[str]] = {}
+    current_section = "synonymy"
+
+    for node, result, text in classified[start_index + 1:]:
+        if result is not None and result.kind in (
+            TaxonNameKind.GENUS,
+            TaxonNameKind.SPECIES,
+        ):
+            break  # reached the next taxon -- block ends here
+
+        clean_text = html.unescape(text)
+        normalized = re.sub(r"\s+", " ", clean_text).strip().lower()
+
+        if isinstance(node, Heading) and normalized in _BLOCK_TERMINATOR_HEADINGS:
+            break  # back matter (Discussion/References/etc.) -- block ends here
+
+        if result is not None and result.kind is TaxonNameKind.NOT_A_TAXON:
+            if normalized in _SECTION_KIND_MAP:
+                current_section = _SECTION_KIND_MAP[normalized]
+                continue  # heading itself isn't content
+
+        # Inline label at the start of a paragraph, e.g. "Distribution.
+        # This species is known only from..." -- switch section and
+        # keep only the remainder as this section's content, so the
+        # label text itself doesn't pollute the stored section text.
+        inline_match = _INLINE_SECTION_RE.match(clean_text.strip())
+        if inline_match:
+            label = re.sub(r"\s+", " ", inline_match.group(1)).strip().lower()
+            if label in _SECTION_KIND_MAP:
+                current_section = _SECTION_KIND_MAP[label]
+                remainder = inline_match.group(2)
+                if remainder:
+                    section_texts.setdefault(current_section, []).append(remainder)
+                continue
+
+        if text:
+            section_texts.setdefault(current_section, []).append(text)
+
+    synonymy_text = " ".join(section_texts.get("synonymy", []))
+    if synonymy_text:
+        claim.synonymy_text = synonymy_text
+    material_text = " ".join(section_texts.get("material_examined", []))
+    distribution_text = " ".join(section_texts.get("distribution", []))
+
+    locality_match = _TYPE_LOCALITY_RE.search(synonymy_text)
+    if locality_match:
+        locality = locality_match.group(1).strip()
+        claim.type_locality_text = locality
+        # Country is normally "Venezuela: Region: ..." but at least one
+        # real case in this corpus omits the colon ("Venezuela Bolívar:
+        # ..."), so check the leading word, not an exact split-on-colon
+        # token match.
+        claim.described_from_venezuela = locality.strip().lower().startswith(
+            "venezuela"
+        )
+
+    if material_text:
+        claim.material_examined_text = material_text
+        claim.material_examined_venezuela = "venezuela" in material_text.lower()
+
+    if distribution_text:
+        claim.distribution_text = distribution_text
+        claim.broad_distribution_venezuela = "venezuela" in distribution_text.lower()
+
+
+def _surname_in(authorship: str, document_author: str) -> bool:
+    """Loose check: does the species' cited author surname appear in one
+    of the document's own author names? Both sides can be messy (e.g.
+    "Vaz-de-Mello F.Z." vs "Vaz-de-Mello"), so this checks substring
+    containment on the surname's leading token rather than exact match."""
+    surname = authorship.split(",")[0].strip().split("&")[0].strip().lower()
+    return bool(surname) and surname in document_author.lower()
+
+
+def _build_scientific_name(result: ClassifiedName) -> str:
+    if result.genus and result.species:
+        return f"{result.genus} {result.species}"
+    if result.genus:
+        return result.genus
+    return result.text

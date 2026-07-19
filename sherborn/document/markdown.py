@@ -3,7 +3,16 @@ from __future__ import annotations
 from pathlib import Path
 
 from sherborn.document.builder import DocumentBuilder
-from sherborn.document.models import Document
+from sherborn.document.markdown_lexer import MarkdownLexer, MarkdownTokenType
+from sherborn.document.models import (
+    BulletList,
+    Document,
+    Figure,
+    Heading,
+    NumberedList,
+    Paragraph,
+    Table,
+)
 
 
 class MarkdownBuilder(DocumentBuilder):
@@ -12,7 +21,7 @@ class MarkdownBuilder(DocumentBuilder):
     def build(self, source: Path) -> Document:
         document = Document(
             parser="markdown",
-            parser_version="0.1",
+            parser_version="0.2",
         )
 
         document.source.filename = source.name
@@ -20,9 +29,31 @@ class MarkdownBuilder(DocumentBuilder):
 
         text = source.read_text(encoding="utf-8")
 
-        # TODO:
-        # Convert Markdown into document nodes.
-        # MarkdownLexer.tokenize() in markdown_lexer.py is the intended
-        # next piece here -- it is written but not yet wired in.
+        lexer = MarkdownLexer()
+        tokens = lexer.tokenize(text)
+
+        for token in tokens:
+            if token.type is MarkdownTokenType.BLANK:
+                continue
+
+            elif token.type is MarkdownTokenType.HEADING:
+                document.nodes.append(Heading(level=token.level, text=token.text))
+
+            elif token.type is MarkdownTokenType.PARAGRAPH:
+                document.nodes.append(Paragraph(text=token.text))
+
+            elif token.type is MarkdownTokenType.BULLET_LIST:
+                document.nodes.append(BulletList(items=token.items or []))
+
+            elif token.type is MarkdownTokenType.NUMBERED_LIST:
+                document.nodes.append(NumberedList(items=token.items or []))
+
+            elif token.type is MarkdownTokenType.TABLE:
+                rows = token.rows or []
+                document.nodes.append(Table(rows=rows))
+
+            elif token.type is MarkdownTokenType.FIGURE:
+                path = token.items[0] if token.items else None
+                document.nodes.append(Figure(caption=token.text, path=path))
 
         return document
