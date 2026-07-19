@@ -345,6 +345,18 @@ class TaxonExtractor:
 
             scientific_name = _build_scientific_name(result)
 
+            # Synonymy lists often restate the accepted name itself partway
+            # through (e.g. citing when the current combination was first
+            # used), on its own paragraph line with no author attached --
+            # same name as the heading, not a new or synonym claim. Its
+            # citation text is already captured in synonymy_text.
+            if (
+                synonymy_zone_heading is not None
+                and not isinstance(node, Heading)
+                and scientific_name == synonymy_zone_heading
+            ):
+                continue
+
             confidence = 1.0 if result.kind in (
                 TaxonNameKind.GENUS,
                 TaxonNameKind.SPECIES,
