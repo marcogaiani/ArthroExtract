@@ -35,8 +35,13 @@ through this list on real data.
 - [ ] LLM-assisted extraction layer (`sherborn/llm/`) — currently an empty
       stub; whether/how an LLM is used alongside the rule-based extractors is
       still an open design question, not a decision
-- [ ] Exporters (`sherborn/exporters/`) — currently an empty stub; the Drupal
-      export path (the actual end goal) doesn't exist yet
+- [x] BibTeX exporter (`sherborn/exporters/bibtex.py`) — one `.bib` entry per
+      document, authoritative metadata via DOI content negotiation
+      (`fetch_bibtex_from_doi`, previously written but unused) with a
+      `keywords` field listing every taxon extracted from that document.
+      This is the taxon-to-bibliography link for the Drupal import.
+- [ ] Full Drupal export path (node/field mapping, actual import format
+      beyond the BibTeX keyword link) — not started
 - [ ] Test coverage for the extractor/gazetteer/bibliography modules — tests
       currently only cover the Markdown parser and Document model
 
@@ -89,10 +94,38 @@ Fixed against real output, all pushed:
 Known, deliberately unfixed:
 - `Belostoma_zecai` (a real "new species" paper) has no recoverable year
   anywhere in its extracted text — docling appears to drop the
-  accepted/published date block during conversion for this journal.
-  Decided **not** to add a CrossRef API lookup by DOI to recover it (would
-  add a network dependency to an otherwise offline pipeline); the year
-  stays blank and needs manual entry for documents like this one.
+  accepted/published date block during conversion for this journal. At
+  the time, decided not to add a network DOI lookup just to backfill this
+  one field (see below — superseded once BibTeX export needed the same
+  lookup for a better-justified reason). `TaxonClaim.year` for this
+  document's claims still isn't backfilled from it; would need explicitly
+  wiring the fetched year back into `TaxonExtractor(document_year=...)`
+  if wanted.
+
+### Continued review pass: Canejoetal2026, scarabaeidae, and BibTeX export (2026-07-19)
+
+- "New species"/"New records" (English organizational dividers within a
+  Results section) hit the same bare-binomial-regex bug as "Literatura
+  citada". Fixed the same way.
+- `Tenagobia (Romanogobia) bolivariana` — this paper's *own* new species
+  — was missing from claims entirely: none of the name regexes handled a
+  parenthetical subgenus between genus and species, and `_NEW_SPECIES_RE`'s
+  author group couldn't match multi-author citations ("Canejo & Moreira").
+  Fixed both; also surfaced a second, previously-invisible synonym
+  combination in the same document with the same subgenus shape.
+- "## Type material" (distinct from the already-handled "type material
+  examined") hit the same bare-binomial bug in the Scarabaeidae catalogue.
+  Mapped into `_SECTION_KIND_MAP` as `material_examined` content.
+- **Added BibTeX export** (`sherborn/exporters/bibtex.py`): one `.bib` per
+  document via `fetch_bibtex_from_doi()` (previously written, unused —
+  now wired in), with a `keywords` field listing every taxon extracted
+  from the document. Decided this was different from the earlier
+  "just fix one year" question — this is the actual taxon-to-bibliography
+  link the Drupal import needs, so the network dependency is justified
+  here even though the pipeline stays offline-first elsewhere. As a side
+  effect, this DOI lookup does return the correct year for
+  `Belostoma_zecai` (2024) — just not yet wired back into the claims CSV,
+  see above.
 
 ## Phase 2 — Additional document sources
 
