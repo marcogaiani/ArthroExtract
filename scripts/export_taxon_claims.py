@@ -18,6 +18,7 @@ FIELDNAMES = [
     "authorship",
     "year_authorship",
     "original_combination",
+    "mentions_venezuela",
     "described_from_venezuela",
     "type_locality_text",
     "material_examined_venezuela",
@@ -35,11 +36,48 @@ FIELDNAMES = [
 CANDIDATE_FIELDNAMES = ["authors_raw", "year", "role", "cited_species", "n_species"]
 
 
+def _mentions_venezuela(claim) -> bool:
+    return bool(
+        claim.described_from_venezuela
+        or claim.material_examined_venezuela
+        or claim.broad_distribution_venezuela
+    )
+
+
+def _claim_row(claim) -> dict:
+    return {
+        "scientific_name": claim.scientific_name,
+        "rank": claim.rank,
+        "parent_name": claim.parent_name,
+        "taxonomic_status": claim.taxonomic_status,
+        "authorship": claim.authorship,
+        "year_authorship": claim.year,
+        "original_combination": claim.original_combination,
+        "mentions_venezuela": _mentions_venezuela(claim),
+        "described_from_venezuela": claim.described_from_venezuela,
+        "type_locality_text": claim.type_locality_text,
+        "material_examined_venezuela": claim.material_examined_venezuela,
+        "material_examined_text": claim.material_examined_text,
+        "broad_distribution_venezuela": claim.broad_distribution_venezuela,
+        "distribution_text": claim.distribution_text,
+        "document_roles": "; ".join(claim.document_roles),
+        "confidence": claim.confidence,
+        "gazetteer_status": claim.gazetteer_status,
+        "gazetteer_match": claim.gazetteer_match,
+        "gazetteer_score": claim.gazetteer_score,
+        "evidence_text": claim.evidence[0].text if claim.evidence else "",
+    }
+
+
 def main() -> None:
     if len(sys.argv) != 4:
         print("Usage:")
         print("    python scripts/export_taxon_claims.py <markdown_file> <taxon_csv> <output_prefix>")
-        print("Writes <output_prefix>_claims.csv and <output_prefix>_candidate_references.csv")
+        print(
+            "Writes <output_prefix>_claims.csv, "
+            "<output_prefix>_venezuela_claims.csv, and "
+            "<output_prefix>_candidate_references.csv"
+        )
         sys.exit(1)
 
     markdown_path = Path(sys.argv[1])
@@ -86,30 +124,20 @@ def main() -> None:
         writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
         writer.writeheader()
         for claim in claims:
-            writer.writerow(
-                {
-                    "scientific_name": claim.scientific_name,
-                    "rank": claim.rank,
-                    "parent_name": claim.parent_name,
-                    "taxonomic_status": claim.taxonomic_status,
-                    "authorship": claim.authorship,
-                    "year_authorship": claim.year,
-                    "original_combination": claim.original_combination,
-                    "described_from_venezuela": claim.described_from_venezuela,
-                    "type_locality_text": claim.type_locality_text,
-                    "material_examined_venezuela": claim.material_examined_venezuela,
-                    "material_examined_text": claim.material_examined_text,
-                    "broad_distribution_venezuela": claim.broad_distribution_venezuela,
-                    "distribution_text": claim.distribution_text,
-                    "document_roles": "; ".join(claim.document_roles),
-                    "confidence": claim.confidence,
-                    "gazetteer_status": claim.gazetteer_status,
-                    "gazetteer_match": claim.gazetteer_match,
-                    "gazetteer_score": claim.gazetteer_score,
-                    "evidence_text": claim.evidence[0].text if claim.evidence else "",
-                }
-            )
+            writer.writerow(_claim_row(claim))
     print(f"Wrote {len(claims)} claims to {claims_path}")
+
+    # Full monographs can carry thousands of names for one Venezuela
+    # record -- a second, filtered file keeps the arthropoda.net-relevant
+    # subset easy to review without discarding the full backbone data.
+    venezuela_claims = [c for c in claims if _mentions_venezuela(c)]
+    venezuela_path = output_prefix.with_name(output_prefix.name + "_venezuela_claims.csv")
+    with venezuela_path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
+        writer.writeheader()
+        for claim in venezuela_claims:
+            writer.writerow(_claim_row(claim))
+    print(f"Wrote {len(venezuela_claims)} Venezuela-flagged claims to {venezuela_path}")
 
     candidates = CandidateReferenceExtractor().extract(claims)
     candidates_path = output_prefix.with_name(

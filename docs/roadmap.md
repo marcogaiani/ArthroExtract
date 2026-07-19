@@ -62,6 +62,38 @@ through this list on real data.
   conversions of the same underlying paper (same DOI, same claim output) —
   worth de-duplicating in `data/md/` at some point.
 
+### Manual review pass on 12-Morales-3241 and Belostoma_zecai (2026-07-19)
+
+Fixed against real output, all pushed:
+- Synonymy-list citation fragments ("Champion, 1898: 150.") were being
+  emitted as their own bogus `rank="species"` claims. Skipped when no
+  genus is attached — already captured in `synonymy_text`.
+- "Literatura citada" (and "Discusión"/"Agradecimientos") matched the
+  bare-binomial regex and were misread as species. Added to the
+  classifier's exclusion list and `_BLOCK_TERMINATOR_HEADINGS`.
+- `parent_name` was blank whenever a document had no explicit
+  "Genus X Author, Year" heading. Now falls back to the genus parsed
+  from the binomial itself.
+- Added `TaxonClaim.taxonomic_status`: a bare name found inside another
+  species' synonymy block is now flagged `"synonym"` with `parent_name`
+  pointing at the accepted name, instead of becoming an independent
+  species claim.
+- A synonymy list restating the heading's own name verbatim (e.g. citing
+  when the current combination was first used) was producing a duplicate
+  claim of the heading species. Now skipped.
+- `export_taxon_claims.py` now also writes `<prefix>_venezuela_claims.csv`
+  — the subset of claims with `mentions_venezuela=True` — alongside the
+  full file, so a large monograph with mostly non-Venezuela records
+  doesn't bury the few rows arthropoda.net actually needs.
+
+Known, deliberately unfixed:
+- `Belostoma_zecai` (a real "new species" paper) has no recoverable year
+  anywhere in its extracted text — docling appears to drop the
+  accepted/published date block during conversion for this journal.
+  Decided **not** to add a CrossRef API lookup by DOI to recover it (would
+  add a network dependency to an otherwise offline pipeline); the year
+  stays blank and needs manual entry for documents like this one.
+
 ## Phase 2 — Additional document sources
 
 Deferred until Phase 1 runs reliably end-to-end. All sources are meant to
