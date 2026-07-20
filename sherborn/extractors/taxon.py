@@ -406,10 +406,19 @@ class TaxonExtractor:
                 # genus.
                 parent_name = synonymy_zone_heading
             else:
-                # No enclosing "Genus X Author, Year" heading was seen
-                # (current_genus), so fall back to the genus already
-                # extracted from this name's own binomial.
-                parent_name = current_genus or result.genus
+                # Always prefer the genus parsed directly from this name's
+                # own binomial -- current_genus (the most recent "Genus X
+                # Author, Year" heading) is a stale, document-order-based
+                # signal that can outlive its actual scope. Real bug found
+                # in scarabaeidae_docling.md: a "Records to be confirmed
+                # for Venezuela" section lists species from several genera
+                # under one old "Genus Anisocanthon..." heading with no
+                # per-genus subheadings, so every later species (e.g.
+                # "Canthidium basipunctatum") was wrongly parented to
+                # Anisocanthon. current_genus is kept only as a fallback
+                # for the (currently unobserved) case where a claim has no
+                # genus of its own.
+                parent_name = result.genus or current_genus
 
             claim = TaxonClaim(
                 scientific_name=scientific_name,
