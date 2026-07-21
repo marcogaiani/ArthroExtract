@@ -49,6 +49,13 @@ class TaxonClaim(Claim):
     distribution_text: str | None = None
     broad_distribution_venezuela: bool | None = None
     synonymy_text: str | None = None
+    # "confirmed" | "unconfirmed" | "erroneous" -- some catalogues (e.g.
+    # EJT-style regional checklists) explicitly split their species list
+    # into tiers like this ("certainly present" / "records to be
+    # confirmed" / "erroneous records"). None means the document has no
+    # such tiering at all, not that reliability is unknown. Only set for
+    # non-synonym species-rank claims -- see TaxonExtractor.
+    venezuela_reliability: str | None = None
     # What THIS document itself contributed for this species -- e.g.
     # ["catalogue"], ["original_description"] -- distinct from the
     # embedded citation history (other papers cited within synonymy_text).

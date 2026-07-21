@@ -20,6 +20,7 @@ FIELDNAMES = [
     "year_authorship",
     "original_combination",
     "mentions_venezuela",
+    "venezuela_reliability",
     "described_from_venezuela",
     "type_locality_text",
     "material_examined_venezuela",
@@ -38,6 +39,13 @@ CANDIDATE_FIELDNAMES = ["authors_raw", "year", "role", "cited_species", "n_speci
 
 
 def _mentions_venezuela(claim) -> bool:
+    # Some documents explicitly mark a species' Venezuela occurrence as
+    # unconfirmed or erroneous (see TaxonExtractor/_reliability_for_heading)
+    # -- those don't count as a real Venezuela record even if the nearby
+    # text says "Venezuela" a lot (e.g. a paper explicitly refuting a
+    # record still discusses Venezuela while doing so).
+    if claim.venezuela_reliability not in (None, "confirmed"):
+        return False
     return bool(
         claim.described_from_venezuela
         or claim.material_examined_venezuela
@@ -55,6 +63,7 @@ def _claim_row(claim) -> dict:
         "year_authorship": claim.year,
         "original_combination": claim.original_combination,
         "mentions_venezuela": _mentions_venezuela(claim),
+        "venezuela_reliability": claim.venezuela_reliability,
         "described_from_venezuela": claim.described_from_venezuela,
         "type_locality_text": claim.type_locality_text,
         "material_examined_venezuela": claim.material_examined_venezuela,

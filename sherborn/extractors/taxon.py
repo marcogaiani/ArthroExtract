@@ -177,6 +177,37 @@ KNOWN_SECTION_LABELS = set(_SECTION_KIND_MAP.keys()) | {
     "literatura citada",
 }
 
+# Some catalogues explicitly split their species list into reliability
+# tiers -- observed convention (EJT-style regional checklist): an unlabeled
+# main section (implicitly "certainly present"), then
+# "II - Records to be confirmed for Venezuela", then
+# "III - Erroneous records" (species the authors explicitly refute, whose
+# surrounding text still says "Venezuela" a lot -- without this, those
+# refuted species were being flagged mentions_venezuela=True, the opposite
+# of what the paper says). Matched after stripping a leading roman-numeral
+# section number, since that numbering isn't part of the label itself.
+# Only ever escalates forward (I -> II -> III); no "back to confirmed"
+# convention has been observed, so none is implemented.
+_ROMAN_SECTION_PREFIX_RE = re.compile(r"^[IVXLCDM]+\s*[-–]\s*")
+_UNCONFIRMED_SECTION_LABELS = {
+    "records to be confirmed for venezuela",
+    "records to be confirmed",
+}
+_ERRONEOUS_SECTION_LABELS = {
+    "erroneous records",
+}
+
+
+def _reliability_for_heading(text: str) -> str | None:
+    """None if this heading doesn't change the current reliability tier."""
+    normalized = _ROMAN_SECTION_PREFIX_RE.sub("", re.sub(r"\s+", " ", text).strip()).lower()
+    if normalized in _ERRONEOUS_SECTION_LABELS:
+        return "erroneous"
+    if normalized in _UNCONFIRMED_SECTION_LABELS:
+        return "unconfirmed"
+    return None
+
+
 # "... Type locality: Venezuela: Bolívar: Río Caura, ..." -- captures up to
 # the next period. Country is always the first token before the next colon.
 # Multilingual (English/Spanish validated in practice; German/French/
@@ -362,9 +393,17 @@ class TaxonExtractor:
         # of this name, not an independent species. None outside any such
         # span.
         synonymy_zone_heading: str | None = None
+        # See _reliability_for_heading -- only changes on documents that
+        # use this tiering convention at all; "confirmed" is the correct
+        # default everywhere else.
+        current_reliability = "confirmed"
 
         for i, (node, result, text) in enumerate(classified):
             if result is None or result.kind is TaxonNameKind.NOT_A_TAXON:
+                if isinstance(node, Heading):
+                    new_reliability = _reliability_for_heading(text)
+                    if new_reliability is not None:
+                        current_reliability = new_reliability
                 if synonymy_zone_heading is not None and _is_section_boundary(
                     node, result, text
                 ):
@@ -470,6 +509,7 @@ class TaxonExtractor:
             # its own account -- it has no Material Examined/Distribution
             # of its own to scan for.
             if claim.rank == "species" and not is_synonym:
+                claim.venezuela_reliability = current_reliability
                 _apply_venezuela_flags(claim, classified, i)
 
                 any_venezuela = any(
