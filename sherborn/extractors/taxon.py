@@ -24,10 +24,18 @@ class TaxonNameKind(Enum):
 # but NOT from taxon-name classification, since the two lists were
 # defined and maintained separately).
 
+# Sometimes appended directly to a heading with no separating punctuation,
+# e.g. "Canthon bicolor Castelnau, 1840 Fig. 15A" or "Digitonthophagus
+# gazella Fig. 45A". Without this, the trailing text breaks every regex's
+# `$` end-anchor and the whole line silently fails to match at all -- not
+# even a low-confidence INCOMPLETE result. Real bug: 25 headings in one
+# document alone were producing zero claims because of this.
+_TRAILING_FIGURE_RE = r"(?:\s+Figs?\.\s*\d+[A-Za-z]?(?:[-–][A-Za-z0-9]+)?)?"
+
 # "Genus Ateuchus Weber, 1801" / "Genus Bdelyropsis Pereira et al. , 1960"
 _GENUS_RE = re.compile(
     r"^Genus\s+(?P<genus>[A-Z][A-Za-zëïöäüÀ-ÿ']+)\s+"
-    r"(?P<author>.+?),\s*(?P<year>\d{4})$"
+    r"(?P<author>.+?),\s*(?P<year>\d{4})" + _TRAILING_FIGURE_RE + r"$"
 )
 
 # "Agamopus lampros Bates, 1887"
@@ -42,7 +50,7 @@ _SPECIES_RE = re.compile(
     r"\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+)"
     r"(\s+\((?P<paren_author>.+?),\s*(?P<paren_year>\d{4})\)"
     r"|\s+(?P<author>[A-ZÀ-ÿ].+?),\s*(?P<year>\d{4})"
-    r")?$"
+    r")?" + _TRAILING_FIGURE_RE + r"$"
 )
 
 # "LeConte, 1859 Fig. 15B" -- author/year fragment with no name attached.
@@ -191,7 +199,8 @@ _NEW_SPECIES_RE = re.compile(
     r"(?:\s*\(\s*(?P<subgenus>[A-Z][A-Za-zëïöäüÀ-ÿ]+)\s*\))?"
     r"\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+)\s+"
     r"(?P<author>[A-ZÀ-ÿ][^,]*?),?\s*"
-    r"(?:new species|sp\.\s*nov\.?|spec\.\s*nov\.?|gen\.\s*et\s*sp\.\s*nov\.?)$",
+    r"(?:new species|sp\.\s*nov\.?|spec\.\s*nov\.?|gen\.\s*et\s*sp\.\s*nov\.?)"
+    + _TRAILING_FIGURE_RE + r"$",
     re.IGNORECASE,
 )
 
