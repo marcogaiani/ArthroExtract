@@ -39,12 +39,15 @@ CANDIDATE_FIELDNAMES = ["authors_raw", "year", "role", "cited_species", "n_speci
 
 
 def _mentions_venezuela(claim) -> bool:
-    # Some documents explicitly mark a species' Venezuela occurrence as
-    # unconfirmed or erroneous (see TaxonExtractor/_reliability_for_heading)
-    # -- those don't count as a real Venezuela record even if the nearby
-    # text says "Venezuela" a lot (e.g. a paper explicitly refuting a
-    # record still discusses Venezuela while doing so).
-    if claim.venezuela_reliability not in (None, "confirmed"):
+    # "erroneous" means the authors explicitly refute the record -- never
+    # a real Venezuela mention, even though the nearby text discussing why
+    # it's refuted still says "Venezuela" a lot. "unconfirmed" (e.g. a
+    # "records to be confirmed" section) is different: it's a real,
+    # deliberately-flagged record worth keeping visible, just not as
+    # certain as "confirmed" -- both stay in venezuela_claims.csv,
+    # distinguished by the venezuela_reliability column rather than one
+    # being silently dropped.
+    if claim.venezuela_reliability == "erroneous":
         return False
     return bool(
         claim.described_from_venezuela
