@@ -181,6 +181,35 @@ verified against all 5 documents with no regressions.
   reconciled name-by-name. Worth a closer pass before treating either
   number as ground truth for validation purposes.
 
+**Two ideas from Marco for next session, not started:**
+- **Reverse Venezuela-mention audit.** Marco's own manual review method:
+  search the raw text for every literal "Venezuela," then walk backward
+  to the nearest taxon name. This is a different, complementary signal
+  from the pipeline's forward structural parse (heading -> scan forward
+  for content) — it doesn't depend on correctly recognizing the heading
+  first, so it's much harder to silently miss a species than the current
+  approach. Proposed as a standalone audit script: for each "Venezuela"
+  occurrence, find the nearest preceding taxon-shaped line, then flag any
+  case where that name has no matching claim at all, or has a claim not
+  flagged `mentions_venezuela=True`. Likely would have caught every bug
+  found in the 2026-07-22 session automatically instead of requiring a
+  manual PDF cross-check.
+- **Locality gazetteer for implicit Venezuela mentions.** Older literature
+  often doesn't say "Venezuela" explicitly, only a Venezuelan state
+  (Aragua, Carabobo, Bolívar, Mérida, Táchira, Zulia, etc.) or a
+  historical collection site ("La Guayra"/La Guaira, Angostura for
+  Ciudad Bolívar). A locality gazetteer, structurally parallel to
+  `sherborn/taxonomy/gazetteer.py`, could catch these. Caveat: several of
+  these names are ambiguous outside Venezuela — "Bolívar" is also a
+  Colombian state and a common species-epithet eponym (`bolivariense`/
+  `bolivariensis`, seen directly in this session's corpus); "Mérida"
+  exists in Spain and Mexico too. A locality-gazetteer hit should be a
+  separate, lower-confidence signal (e.g. `possible_venezuela_locality`)
+  flagged for review, not auto-promoted to `mentions_venezuela=True` the
+  way the literal country name is. The state-level list is small and
+  well-defined and worth doing first; historical/alternate place names
+  are open-ended and will never have complete coverage.
+
 ## Phase 2 — Additional document sources
 
 Deferred until Phase 1 runs reliably end-to-end. All sources are meant to
