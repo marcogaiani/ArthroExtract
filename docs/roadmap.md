@@ -127,6 +127,60 @@ Known, deliberately unfixed:
   `Belostoma_zecai` (2024) — just not yet wired back into the claims CSV,
   see above.
 
+### User-driven audit against the source PDF (2026-07-22)
+
+Marco checked `2677-Article_Text-11743-1-10-20241010_venezuela_claims.csv`
+directly against the original PDF and found real gaps -- the most
+productive review pass yet, since it's ground truth rather than internal
+consistency checking.
+
+- **Stale `current_genus` leaking across genus sections**: a "II - Records
+  to be confirmed for Venezuela" section lists species from multiple
+  genera under one old genus heading with no per-genus subheadings; six
+  `Canthidium` species were wrongly parented to a leftover `Anisocanthon`.
+  Fixed by always preferring the genus parsed from each name's own
+  binomial over the stale tracked one.
+- **No awareness of the paper's own reliability tiers**: this catalogue
+  splits species into "certainly present" (main list) / "II - Records to
+  be confirmed for Venezuela" / "III - Erroneous records" (species the
+  authors explicitly refute). `mentions_venezuela` had no concept of this
+  and was counting refuted species as Venezuela-present. Added
+  `TaxonClaim.venezuela_reliability`; `venezuela_claims.csv` now excludes
+  only `"erroneous"`, keeping `"unconfirmed"` visible (flagged, not
+  dropped) per Marco's explicit request.
+- **Trailing figure references broke every name regex's end-anchor** (e.g.
+  "Canthon bicolor Castelnau, 1840 Fig. 15A") — 25 headings in this
+  document alone produced zero claims, not even low-confidence ones.
+  Fixed with an optional trailing `Figs?\.` group.
+- **docling's `<!-- formula-not-decoded -->` placeholder was silently
+  discarding real heading text** — its markdown exporter drops
+  `FormulaItem.orig` whenever formula enrichment is off (the default),
+  and docling's layout model misclassified 28 italic species-name
+  headings in this document as "formula" regions. Added a fallback
+  export (`convert_new_pdfs.py:_export_markdown()`) that substitutes the
+  real text back in; recovered all 14 real species Marco flagged as
+  missing. `docling` was also never actually declared as a project
+  dependency until now, despite being required by this script.
+
+Net effect on `2677-Article_Text-11743-1-10-20241010` /
+`scarabaeidae` (duplicate conversions of the same paper): 192 → 226
+claims, 153 → 167 total Venezuela-flagged (142 confirmed + 25
+unconfirmed, up from 128 confirmed before this pass), zero duplicates,
+verified against all 5 documents with no regressions.
+
+**Still open, not yet fixed:**
+- **Trinomial (subspecies) names aren't supported at all** — no regex
+  handles a third "Genus species subspecies" token. 11 of Marco's
+  originally-reported 25 missing species are subspecies (e.g.
+  `Canthon septemmaculatus linearis`, `Phanaeus prasinus joliyi`). Real
+  feature work: needs `TaxonClaim` to support a subspecies rank, not
+  just a regex extension.
+- The paper's own stated count ("149 species certainly present") vs. the
+  pipeline's confirmed count (142, now much closer than the session's
+  starting point of 136 total/undifferentiated) hasn't been fully
+  reconciled name-by-name. Worth a closer pass before treating either
+  number as ground truth for validation purposes.
+
 ## Phase 2 — Additional document sources
 
 Deferred until Phase 1 runs reliably end-to-end. All sources are meant to
