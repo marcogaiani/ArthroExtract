@@ -19,7 +19,8 @@ dependencies = [
     "rich>=13.0",
     "rapidfuzz>=3.0",
     "pandas>=2.0",
-    "markitdown"
+    "markitdown",
+    "docling"
 ]
 
 [tool.setuptools.packages.find]

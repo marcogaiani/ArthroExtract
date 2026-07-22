@@ -20,6 +20,42 @@ OUTPUT_DIR = PROJECT_ROOT / "data" / "md"
 HEARTBEAT_SECONDS = 15
 
 
+def _export_markdown(document) -> str:
+    """
+    docling's markdown exporter replaces every FormulaItem with the
+    literal string "<!-- formula-not-decoded -->" whenever formula
+    enrichment didn't run (do_formula_enrichment=False, the default) --
+    discarding item.orig, which still holds the real extracted text. In
+    scientific PDFs, most "formula" misclassifications are actually
+    italic species-name headings, not real math (e.g. "Ateuchus bordoni
+    Martínez & Martínez, 1990 Fig. 9A") -- losing that text silently
+    drops the species from the whole downstream pipeline. Real bug: 28
+    such placeholders in one document alone, 14 of them lost species
+    with no other extractable heading.
+
+    Substitute item.orig back in, in document order. Safe because every
+    placeholder in the output corresponds 1:1, in the same order, to a
+    FormulaItem with a truthy .orig (docling's exporter only emits the
+    placeholder in exactly that case; see docling_core's markdown
+    serializer). Falls back to the unmodified markdown if that
+    assumption doesn't hold for a given document, rather than risk
+    misplacing text.
+    """
+    markdown = document.export_to_markdown()
+    formula_texts = [
+        item.orig
+        for item, _level in document.iterate_items()
+        if type(item).__name__ == "FormulaItem" and item.orig
+    ]
+    parts = markdown.split("<!-- formula-not-decoded -->")
+    if len(parts) - 1 != len(formula_texts):
+        return markdown
+    rebuilt = parts[0]
+    for text, part in zip(formula_texts, parts[1:]):
+        rebuilt += text + part
+    return rebuilt
+
+
 def _heartbeat(filename: str, start_time: float, stop_event: threading.Event) -> None:
     while not stop_event.wait(HEARTBEAT_SECONDS):
         elapsed = int(time.time() - start_time)
@@ -69,7 +105,7 @@ def main() -> None:
         output_path = OUTPUT_DIR / f"{pdf.stem}_docling.md"
         print(f"[{i}/{len(new_pdfs)}] Converting {pdf.name} -> {output_path.name}")
         result = _convert_with_heartbeat(converter, pdf)
-        output_path.write_text(result.document.export_to_markdown(), encoding="utf-8")
+        output_path.write_text(_export_markdown(result.document), encoding="utf-8")
 
     print(f"Done. Converted {len(new_pdfs)} new file(s).")
 

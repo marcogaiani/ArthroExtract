@@ -35,7 +35,7 @@ _TRAILING_FIGURE_RE = r"(?:\s+Figs?\.\s*\d+[A-Za-z]?(?:[-–][A-Za-z0-9]+)?)?"
 # "Genus Ateuchus Weber, 1801" / "Genus Bdelyropsis Pereira et al. , 1960"
 _GENUS_RE = re.compile(
     r"^Genus\s+(?P<genus>[A-Z][A-Za-zëïöäüÀ-ÿ']+)\s+"
-    r"(?P<author>.+?),\s*(?P<year>\d{4})" + _TRAILING_FIGURE_RE + r"$"
+    r"(?P<author>.+?),?\s*(?P<year>\d{4})" + _TRAILING_FIGURE_RE + r"$"
 )
 
 # "Agamopus lampros Bates, 1887"
@@ -44,12 +44,17 @@ _GENUS_RE = re.compile(
 # "Tenagobia ( Romanogobia ) bolivariana Canejo & Moreira, sp. nov."
 #   -- optional subgenus between genus and species; docling sometimes
 #      renders the parens with internal spaces, hence \s* inside them.
+# "Dichotomius blancoi Nunes & Vaz-de-Mello 2019" -- comma before the year
+# made optional; a real recovered heading (see convert_new_pdfs.py's
+# formula-not-decoded fallback) dropped it in extraction while every
+# similar heading nearby kept it -- an isolated OCR/text-extraction
+# quirk, not a different citation convention.
 _SPECIES_RE = re.compile(
     r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+)"
     r"(?:\s*\(\s*(?P<subgenus>[A-Z][A-Za-zëïöäüÀ-ÿ]+)\s*\))?"
     r"\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+)"
-    r"(\s+\((?P<paren_author>.+?),\s*(?P<paren_year>\d{4})\)"
-    r"|\s+(?P<author>[A-ZÀ-ÿ].+?),\s*(?P<year>\d{4})"
+    r"(\s+\((?P<paren_author>.+?),?\s*(?P<paren_year>\d{4})\)"
+    r"|\s+(?P<author>[A-ZÀ-ÿ].+?),?\s*(?P<year>\d{4})"
     r")?" + _TRAILING_FIGURE_RE + r"$"
 )
 

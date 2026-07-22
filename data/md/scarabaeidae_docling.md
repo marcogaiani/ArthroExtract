@@ -80,10 +80,10 @@ The following collections are mentioned in the catalogue (curator or person resp
 | CEMT   | =   | Coleção Entomológica de Mato Grosso Eurides Furtado, Universidade Federal de Mato Grosso, Cuiabá, Brazil (Fernando Z. Vaz-de-Mello)                               |
 | CMNC   | =   | Canadian Museum of Nature, Ottawa, Canada (François Génier)                                                                                                        |
 | CPFA   | =   | Patrick and Florent Arnaud personal collection, Saintry-sur-Seine, France                                                                                          |
-| CUIC   | =   | Cornell University Insect Collection, Ithaca, NY, USA(Jason J. Dombroskie)                                                                                         |
+| CUIC   | =   | Cornell University Insect Collection, Ithaca, NY, USA (Jason J. Dombroskie)                                                                                        |
 | FGIC   | =   | François Génier personal collection, Gatineau, Canada                                                                                                              |
-| HAHC   | =   | Henry &Anne Howden collection, Ottawa, Canada (now housed in the CMNC)                                                                                             |
-| MACN   | =   | MuseoArgentino de Ciencias Naturales 'Bernardino Rivadavia', BuenosAires,Argentina (Pablo R. Mulieri)                                                              |
+| HAHC   | =   | Henry & Anne Howden collection, Ottawa, Canada (now housed in the CMNC)                                                                                            |
+| MACN   | =   | Museo Argentino de Ciencias Naturales 'Bernardino Rivadavia', Buenos Aires, Argentina (Pablo R. Mulieri)                                                           |
 | MAMU   | =   | MacLeay Collections, Chau Chak Wing Museum, University of Sydney, Sydney, Australia                                                                                |
 | MCNZ   | =   | Museu de Ciências Naturais da Fundação Zoobotânica do Rio Grande do Sul, Porto Alegre, Brazil (Luciano de Azevedo Moura)                                           |
 | MCZC   | =   | Museum of Comparative Zoology, Harvard University, Cambridge, MA, USA (Crystal Maier and Brian Farrell)                                                            |
@@ -103,7 +103,7 @@ The following collections are mentioned in the catalogue (curator or person resp
 | SDEI   | =   | Senckenberg Deutsches Entomologisches Institut, Müncheberg, Germany (Vinicius Ferreira)                                               |
 | SMTD   | =   | Museum für Tierkunde, Senckenberg Naturhistorische Sammlungen Dresden, Dresden, Germany (Olaf Jäger and Klaus-Dieter Klass)           |
 | USNM   | =   | Smithsonian National Museum of Natural History, Washington D.C., USA                                                                  |
-| ZMAS   | =   | Zoological Institute, RussianAcademy of Sciences, Saint Petersburg, Russia (Andrey V. Frolov)                                         |
+| ZMAS   | =   | Zoological Institute, Russian Academy of Sciences, Saint Petersburg, Russia (Andrey V. Frolov)                                        |
 | ZMUK   | =   | Zoologisches Museum, Universität Kiel, Kiel, Germany (Michael Kuhlmann)                                                               |
 | ZSM    | =   | Zoologische Staatssammlung München, Munich, Germany (Michael Balke and Ditta A. Balke)                                                |
 
@@ -159,7 +159,7 @@ Fig. 3. Species distribution. A . Agamopus lampros Bates, 1887. B . Anomiopus al
 
 ## Anomiopus alexandrei Canhedo, 2006
 
-<!-- formula-not-decoded -->
+Fig. 3B
 
 Anomiopus alexandrei Canhedo, 2006: 434 (original description). Type locality: Brazil: Roraima: Ilha de Maracá. Name-bearing type: holotype (MCNZ) (Canhedo 2006), not examined.
 
@@ -189,11 +189,13 @@ Fig. 4A
 
 Anomiopus edmondsi Canhedo, 2006: 431 (original description). Type locality: Venezuela: Bolívar: Río Caura, Puerto Cabello. Name-bearing type: holotype (BDGC) (Canhedo 2006), not examined.
 
-<!-- image -->
+2.000
 
--58.000
+000
 
 Fig. 4. Species distribution. A . Anomiopus edmondsi Canhedo, 2006. B . Anomiopus genieri Canhedo, 2006. Black circle = literature data.
+
+<!-- image -->
 
 Anomiopus edmondsi -Canhedo 2004a: 189 (key; nomen nudum). -Krajcik 2012: 28 (checklist). -Hielkema &amp; Hielkema 2019: 59 (catalogue for the Guianas).
 
@@ -255,7 +257,7 @@ Canhedo 2006: 349, 359-360 (Venezuela: Bolívar: Gran Sabana). - Krajcik 2012: 2
 
 Anomiopus hirsutus
 
-<!-- formula-not-decoded -->
+Canhedo, 2006 Fig. 5B
 
 Anomiopus hirsutus Canhedo, 2006: 420 (original description). Type locality: Venezuela: Bolívar: 40 km W of Santa Helena, 1000 m. Name-bearing type: holotype (CMNC) (originally in FGIC; Canhedo 2006), not examined.
 
@@ -275,7 +277,7 @@ Canhedo 2004a: 189 (Venezuela: Bolívar); 2006: 349, 420 (Venezuela: Bolívar). 
 
 Anomiopus palmispinus Canhedo, 2006
 
-<!-- formula-not-decoded -->
+Fig. 6A
 
 Anomiopus palmispinus Canhedo, 2006: 408 (original description). Type locality: Venezuela: Bolívar: 10 km N of Corocito. Name-bearing type: holotype (CMNC) (originally, FGIC; Canhedo 2006), not examined.
 
@@ -429,7 +431,7 @@ Andes mountains.
 
 Martínez &amp; Martínez 1990: 161 (Venezuela: Mérida: Páramo de Mucuchíes, Laguna Grande). - Krajcik 2012: 49 (Venezuela: Mérida).
 
-<!-- formula-not-decoded -->
+Ateuchus bordoni Martínez & Martínez, 1990 Fig. 9A
 
 Ateuchus bordoni Martínez  &amp;  Martínez,  1990:  159  (original  description). Type  locality: Venezuela: Mérida: Pico El Águila. Name-bearing type: holotype (MACN), confirmed to be there by MC in 2014.
 
@@ -449,7 +451,7 @@ Martínez &amp; Martínez 1990: 159 (Venezuela: Mérida: Pico El Águila). -Kraj
 
 ## Ateuchus calcaratus
 
-<!-- formula-not-decoded -->
+(Harold, 1868) Fig. 9B
 
 Choeridium calcaratum Harold, 1868b: 76 (original description). Type locality: originally said to be French Guiana, but this  is  incorrect  (MC,  pers.  obs.).  Name-bearing  type:  syntypes,  ambiguous status (see Cupello 2020 for details).
 
@@ -479,7 +481,7 @@ No previous reports for Venezuela.
 
 ## Ateuchus columbianus
 
-<!-- formula-not-decoded -->
+(Harold, 1868) Fig. 10A
 
 Choeridium columbianum Harold, 1868b: 58 (original description). Type locality: Colombia. Namebearing type: syntypes lost (MC, pers. obs.).
 
@@ -505,7 +507,7 @@ No previous reports for Venezuela.
 
 ## Ateuchus hoplopygus
 
-<!-- formula-not-decoded -->
+(Harold, 1868) Fig. 10B
 
 Choeridium  hoplopygum Harold,  1868b:  57 (original  description).  Type  locality:  Colombia.  Namebearing type: holotype lost (MC, pers. obs.).
 
@@ -611,7 +613,7 @@ Bdelyropsis -Howden 1976: 95-103 (new species). -Morón 2003: 57 (atlas, cited 
 
 ## Bdelyropsis venezuelensis Howden, 1976
 
-<!-- formula-not-decoded -->
+Fig. 12A
 
 Bdelyropsis venezuelensis Howden, 1976: 95 (original description). Type locality: Venezuela: Carabobo: Cerro el Cafe. Name-bearing type: holotype (CMNC) (originally, in HAHC; Howden 1976), not examined.
 
@@ -639,7 +641,7 @@ Bdelyrus -Cook 1998: 631-689 (revision); 2000: 551-565 (taxonomy). -Vaz-de-Mello
 
 ## Bdelyrus leptomerus
 
-<!-- formula-not-decoded -->
+Cook, 1998 Fig. 12B
 
 Bdelyrus leptomerus Cook, 1998: 634-635, 655 (original description). Type locality: Brazil: Roraima: Pacaraima, Surumu, Serra do Marari. Name-bearing type: holotype (CMNC) (originally, HAHC), not examined.
 
@@ -1178,11 +1180,9 @@ Glaphyrocanthon ( Glaphyrocanthon ) variabilis -  Martínez  1949a:  282  (key);
 
 Glaphyrocanthon variabilis - Roze 1955: 43 (checklist for Venezuela).
 
-<!-- image -->
-
--58.000
-
 Fig. 20. Species distribution. A . Canthon triangularis triangularis (Drury, 1770). B . Canthon variabilis (Martínez, 1948). Green diamond = CEMT collection data; black circle = literature data.
+
+<!-- image -->
 
 Canthon ( Glaphyrocanthon ) variabilis - Halffter &amp; Martínez 1977: 80 (new combination, revision). Canthon variabilis - Forsyth et al. 1998: 369 (list). - Hamel-Leigue et al. 2006: 14 (inventory). Noriega et al. 2007: 82 (list). - Krajcik 2012: 64 (list). - Ferrer-Paris et al. 2013: 109 (list).
 
@@ -1332,11 +1332,9 @@ Fig. 22B
 - Phanaeus dardanus MacLeay, 1819: 126 (original description). Type locality: Brazil. Name-bearing type: Unknown typification status and whereabouts (Edmonds &amp; Zídek 2010).
 - Phanaeus bitias Harold,  1863:  163  (original  description). Type  locality:  Somewhere in the Amazon or the Atlantic Forest. Originally said to be Mexico: Oaxaca: Tuxtepec: 'hot regions' ('Mexique (Tustepec),  régions  chaudes'),  but  this  is  mistaken.  The  species  is  exclusively  South American (Edmonds  &amp;  Zídek  2010;  Cupello  &amp;  Vaz-de-Mello  2013a).  The  type  locality  is  here  corrected following  Recommendation  76A.2  of  the  Code.  Name-bearing  type:  a  male  holotype  fixed  by monotypy and originally from Chevrolat's personal collection (Harold 1863), but whose current whereabouts  is  unknown  (Edmonds  &amp;  Zídek  2010).  It  was  not  found  by Arnaud  (1982)  in  the MNHN, where most of the Harold collection material has been housed since the 1950s (see Cupello 2020), nor by Olaf Jäger in the collection under his care in SMTD (pers. com. to MC, 3 March 2023),  where  the  Chevrolat  Scarabaeinae  collection  has  been  preserved  since  the  1910s  via  the Carl Felsche collection (Horn et al. 1990a; Cupello 2020). Bates (1887) informed that the holotype (cited  as  'the  type-specimen')  was  in  Sallé's  collection.  If  correct,  Sallé  would  have  somehow
 
-<!-- image -->
-
--72.000
-
 Fig. 22. Species distribution. A . Coprophanaeus corythus (Harold, 1863). B . Coprophanaeus dardanus (MacLeay, 1819). Black circle = literature data.
+
+<!-- image -->
 
 acquired it from Chevrolat and the specimen would now most likely be in the BMNH, where most of  Sallé's  collection  of  Mexican  and  Central American  material  has  resided  since  the  early  20 th century (Cupello 2021). Alas, we did not have the opportunity to go to London to confirm this. The synonymy between Phanaeus bitias and P. dardanus - and, by extension, the incorrectness of the type locality of P. bitias are, nevertheless, confirmed by the illustrations of the P. bitias holotype provided by Bates (1887: pl. III fig. 19, 19a). In them, we can clearly see the diagnostic bidentate cephalic process of males of the species presently called Coprophanaeus dardanus (see Edmonds &amp; Zídek 2010). This synonymy had been initially entertained by Bates (1887) himself and was later formalized by Nevinson (1892); we are the first to revisit it ever since. The degree of development of both the cephalic and the pronotal processes of the holotype, also judging from Bates' illustrations, is that of a medium- to small-sized male.
 
@@ -1450,11 +1448,9 @@ Peneplain of the Casiquiare River-Upper Orinoco, and System of hills and low pie
 
 Edmonds &amp; Zídek 2010: 14, 16 (Venezuela: Amazonas and Bolívar).
 
-<!-- image -->
-
--58.000
-
 Fig. 24. Species distribution. A . Coprophanaeu lancifer (Linnaeus, 1767). B . Coprophanaeus lichyi Arnaud, 2002. Black circle = literature data.
+
+<!-- image -->
 
 ## Coprophanaeus lichyi
 
@@ -1552,7 +1548,7 @@ Cordillera de los Andes.
 
 Cook 2002: 11 (Venezuela: Mérida, Lara and Trujillo). - Krajcik 2012: 82 (Venezuela).
 
-<!-- formula-not-decoded -->
+Cryptocanthon gilli Cook, 2002 Fig. 26B
 
 Cryptocanthon gilli Cook, 2002: 12 (original description). Type locality: Venezuela: Bolívar: 120 km S of El Dorado. Name-bearing type: holotype (CMNC), not examined.
 
@@ -1712,7 +1708,7 @@ Halffter  &amp;  Martínez,  1976:  40  (Venezuela:  Bolívar:  Meseta  de  Sari
 
 ## Deltochilum cristinae (Martínez, 1991)
 
-<!-- formula-not-decoded -->
+Fig. 29B
 
 Calhyboma cristinae Martínez, 1991: 386 (original description). Type locality: Venezuela: Apure: Puerto Páez. Name-bearing type: holotype (MACN), examined by MC.
 
@@ -1734,7 +1730,7 @@ Martínez 1991: 386 (Venezuela: Amazonas and Táchira). - González et al . 2009
 
 ## Deltochilum guildingii (Westwood, 1834)
 
-<!-- formula-not-decoded -->
+Fig. 30A
 
 Hyboma guildingii Westwood, 1834: pl. 'Beetles.', unnumbered (species-group name made available by being accompanied by an illustration of a member of the taxon, an indication in the sense of Article 12.2.7 of the Code [ICZN 1999]). Type locality: Equatorial America (from the label content; see  González-Alvarado  &amp;  Vaz-de-Mello's  (2014)  transcription).  Name-bearing  type:  holotype (OUMNH), examined by FZVM. Note: the publication year is 1834, not 1835 as usually stated in the literature. See Evenhuis (1997b) and Bousquet (2016) for details on the publication date of the several parts of The British cyclopaedia of natural history and the authorship of its entomological entries, on the plate of one of which, 'Beetle' (not in the corresponding text on p. 372 as often cited), the name first appeared.
 
@@ -1764,7 +1760,7 @@ Peneplain of the Casiquiare River-Upper Orinoco, System of hills and low piedmon
 
 González-Alvarado &amp; Vaz-de-Mello 2014: 451, 473 (Venezuela: Amazonas and Bolívar).
 
-<!-- formula-not-decoded -->
+Deltochilum icarus (Olivier, 1789) Fig. 30B
 
 Scarabaeus icarus Olivier 1789: 155 (original description). Type locality: South America. Name-bearing type: lectotype (BMNH), designated by González-Alvarado &amp; Vaz-de-Mello (2014), examined by FZVM.
 
@@ -1806,7 +1802,7 @@ System of low mountains and hills Imataca-Cuyuní of Escudo Northeast Guiana.
 
 González-Alvarado &amp; Vaz-de-Mello 2021a: 63 (Venezuela: 'Pantepui (one locality Venezuela, Bolívar, El Dorado)').
 
-<!-- formula-not-decoded -->
+Deltochilum nonstriatum González-Alvarado & Vaz-de-Mello, 2021 Fig. 31B
 
 Deltochilum nonstriatum González-Alvarado &amp; Vaz-de-Mello, 2021b: 99 (original description). Type locality: Venezuela: Bolívar: km 40 of Santa Elena, 'Icabaru Road'. Name-bearing type: holotype (CMNC), not examined.
 
@@ -1952,7 +1948,7 @@ Martínez &amp; Clavijo 1990: 155 (Venezuela:  Amazonas:  Atunes). - Génier &am
 
 ## Dendropaemon nigritulus
 
-<!-- formula-not-decoded -->
+Génier & Arnaud, 2016 Fig. 34B
 
 Dendropaemon ( Nigropaemon ) nigritulus Génier  &amp;  Arnaud,  2016:  54  (original  description).  Type locality:  Brazil:  Roraima:  Pacaraima,  Surumu,  Serra  do  Marari.  Name-bearing  type:  holotype (CMNC), not examined.
 
@@ -2018,7 +2014,7 @@ d'Olsoufieff  1924:  62,  140  (Venezuela).  -  Roze  1955:  45  (Venezuela:  Fa
 
 ## Diabroctis venezuelensis
 
-<!-- formula-not-decoded -->
+Martínez & Clavijo, 1990
 
 Fig. 35B
 
@@ -2081,7 +2077,7 @@ Peneplain of the Casiquiare River-Upper Orinoco, System of hills and low piedmon
 
 Blanco 1988: 40-41 (Venezuela: Táchira). - Ferrer-Paris et al . 2013: 109 (Aragua [actually, Guárico]: Altagracia de Orituco; Bolívar: Isla de Anacoco and Sabanas de Guri; Miranda: Altos de Pipe; Sucre: Araya; Yaracuy: Hacienda Guáquira and Zulia: Rosario de Perijá). - Montoya-Molina &amp; Vaz-de-Mello 2021: 8, 10 (Venezuela: Mérida, Táchira and Yaracuy).
 
-<!-- formula-not-decoded -->
+Dichotomius blancoi Nunes & Vaz-de-Mello 2019 Fig. 36B
 
 Dichotomius blancoi Nunes &amp; Vaz-de-Mello, 2019: 2315 (original description). Type locality: Venezuela: Táchira: Parque Nacional Natural Paramillo. Name-bearing type: holotype (CEMT), examined by CL and FZVM.
 
@@ -2115,7 +2111,7 @@ Andes mountains, and Central Coast Mountain Range.
 
 Nunes &amp; Vaz-de-Mello 2019: 2315 (Venezuela: Táchira).
 
-<!-- formula-not-decoded -->
+Dichotomius boreus (Olivier, 1789) Fig. 37A
 
 Scarabaeus boreus Olivier, 1789: 106 (original description). Type locality: French Guiana and Brazil. Name-bearing type: syntypes (MNHN), examined by FZVM.
 
@@ -2271,7 +2267,7 @@ Central Coast Mountain Range.
 
 Montoya-Molina &amp; Vaz-de-Mello 2021: 31 (Venezuela: Aragua).
 
-<!-- formula-not-decoded -->
+Dichotomius inachoides (Felsche, 1901) Fig. 40A
 
 Pinotus inachoides Felsche, 1901: 144 (original description). Type locality: Venezuela: Mérida. Namebearing type: holotype (SMTD), examined by FZVM.
 
@@ -2295,7 +2291,7 @@ Coastal mainland, Plains, Andes mountains and Oriental Coast Range.
 
 Gillet  1911b:  61  (Venezuela).  -  Luederwaldt  1929:  109  (Venezuela).  -  Blackwelder  1944:  207 (Venezuela). - Vulcano &amp; Pereira 1967: 585 (Venezuela). - Krajcik 2012: 91 (Venezuela). - MontoyaMolina &amp; Vaz-de-Mello 2021: 7, 33 (Venezuela: Aragua; Barinas; Mérida; Sucre and Táchira).
 
-<!-- formula-not-decoded -->
+Dichotomius latilobatus Boilly & Vaz-de-Mello, 2021 Fig. 40B
 
 Dichotomius latilobatus Boilly &amp; Vaz-de-Mello, 2021: 22 (original description). Type locality: French Guiana: Saint-Laurent-du-Maroni: Enéné Patatpe, Mitaraka Massif. Name-bearing type: holotype (MNHN), examined by FZVM.
 
@@ -2461,7 +2457,7 @@ Rossini &amp; Vaz-de-Mello 2020: 63 (Venezuela: Bolívar).
 
 (Harold, 1867)
 
-<!-- formula-not-decoded -->
+Dichotomius satanas Fig. 43A
 
 Pinotus satanas Harold, 1867d: 98 (original description). Type locality: Colombia. Name-bearing type: syntypes (MNHN), examined by FZVM.
 
@@ -2501,7 +2497,7 @@ Venezuela and Trinidad and Tobago.
 
 Montoya-Molina &amp; Vaz-de-Mello 2021: 47 (Venezuela).
 
-<!-- formula-not-decoded -->
+Dichotomius tristis (Luederwaldt, 1923) Fig. 43B
 
 Pinotus tristis Luederwaldt, 1923: 12 (original description). Type locality: Venezuela. Name-bearing type: holotype by monotypy (MZSP), not examined.
 
@@ -2531,7 +2527,7 @@ Luederwaldt 1923: 12 (Venezuela); 1929: 98 (Venezuela). - Blackwelder 1944: 208 
 
 ## (Luederwaldt, 1931)
 
-<!-- formula-not-decoded -->
+Dichotomius validipilosus Fig. 44A
 
 Pinotus validipilosus Luederwaldt, 1931b: 303 (original description). Type locality: Venezuela: Distrito Capital: Caracas. Name-bearing type: holotype (MNHN), examined by FZVM.
 
@@ -2617,11 +2613,9 @@ Maracaibo Depression, Plains, System of low mountains and hills Imataca-Cuyuní 
 
 Larsen et al . 2008 (Venezuela: Bolívar: Lago Guri). - Lozano 2010: 86 (Venezuela: Zulia). - Noriega et al .  2010: 452 (Venezuela); 2011: 34-36 (Venezuela). - Ferrer-Paris et al .  2013: 109 (Venezuela: Aragua [Guárico]: Altagracia de Orituco and Zulia: Rosario de Perijá). - Ferrer-Paris 2014: 41-46 (Venezuela: Aragua and Zulia). - Génier &amp; Davis 2017b: 497 (Venezuela). - Génier &amp; Krell 2017: 79 (Venezuela: Ferrer-Paris 2014). - Noriega et al . 2017: 371 (Venezuela: Apure; Bolívar; Cojedes; Guárico; and Táchira); 2020: 3 (Venezuela). - Gámez et al . 2021: 46-50 (Venezuela: Apure; Barinas; Mérida; and Zulia).
 
-<!-- image -->
-
--58.000
-
 Fig. 45. Species distribution. A . Digitonthophagus gazella (Fabricius, 1787). B . Eurysternus atrosericus Génier, 2009. Green diamond = CEMT collection data; black circle = literature data.
+
+<!-- image -->
 
 ## Genus Eurysternus Dalman, 1824
 
@@ -2695,8 +2689,6 @@ Fig. 46B
 - Eurysternus  caribaeus -  Harold  1869d:  1023  (catalogue,  distribution);  1880:  13  (distribution).  Bruch 1911: 182 (cited for Argentina). - Gillet 1911b: 25 (catalogue). - Boucomont 1928b: 1 (list). - Blackwelder 1944: 197 (list). - Guérin 1953: 256 (diagnosis). - Roze 1955: 41 (checklist for Venezuela). - Martínez 1959: 20 (catalogue for Argentina). - Vulcano &amp; Pereira 1967: 547 (key  for  the Amazon).  -  Halffter  &amp;  Halffter  1976:  57  (redescription).  -  Halffter et  al. 1980: 600 (biology). - Howden &amp; Young 1981: 14, 17 (key, characteristics, redescription). - Jessop 1985:  1093,  1102  (key,  distribution).  -  Deloya  1992:  2  (list).  - Amézquita et  al. 1999:  119 (biodiversity). - Forsyth &amp; Gill 1993: 70 (list). - Forsyth et al. 1998: 370 (conservation, list). Escobar 2000: 208 (checklist for Colombia). - Vaz-de-Mello 2000: 193 (checklist for Brazil). Medina et al. 2001: 135 (cited for Colombia). - Estrada &amp; Coates-Estrada 2002: 1911 (ecology). Ratcliffe 2002: 11 (checklist for Panama). - Kohlmann 2003: 45 (cited for Mexico). - Huerta et al. 2003: 16 (biology). - Pulido-Herrera et al. 2003: 54 (list for Caquetá, Colombia); 2007: 307 (cited for Andean region of Colombia). - Noriega 2004: 40 (checklist for Tinigua Park, Colombia). Hamel-Leigue et  al. 2006:  16  (cited  for  Bolivia);  43  (diversity).  -  Kohlmann et  al. 2007:  29 (checklist). - Noriega et al. 2007: 82 (list for Colombia). - Feer 2008: 56, 62 (ecology); 2013: 767 (list for French Guiana). - Orozco &amp; Pérez 2008: 38-39 (list for Colombia). - Carpio et al. 2009: 469 (ecology). - Génier 2009: 215, 219 (redescription, key). - Medina &amp; Pulido-Herrera 2009: 60 (diversity). - Camero 2010: 150, 164 (key, diagnosis). - Brûlé et al. 2011a: 193 (list, cited for French Guiana). - Carvajal et al. 2011: 314 (cited for Ecuador). - Vaz-de-Mello et al. 2011b: 88 (list). - Krajcik 2012: 107 (list). - Solís &amp; Kohlmann 2012: 7 (checklist for Costa Rica). -Ratcliffe 2013: 493 (list, cited for Brazil). -Nunes et al. 2014: 408-410 (list). - Silva et al. 2014: 348 (diversity); 2016: 554 (ecology, biogeography); 2017: 490 (list). - Feer &amp; Boissier 2015: 169 (list). - Ratcliffe et al. 2015: 195 (checklist for Peru). - Boilly 2018: 36, 39 (key). - Chamorro et  al. 2018: 95 (list for Ecuador); 2019: 135 (catalogue). - Giraldo et  al. 2018: 72 (guide). Santos et al. 2018: 46 (list for Acre, Brazil). - Hielkema &amp; Hielkema 2019: 86 (catalogue for the Guianas). - Nieto et al. 2020: 136 (report). - Storck-Tonon et al. 2020: 2426 (diversity).
 
 <!-- image -->
-
--74.000
 
 -58.000
 
@@ -2823,11 +2815,9 @@ Peneplain of the Casiquiare River-Upper Orinoco, System of hills and low piedmon
 
 Génier 2009: 134 (Venezuela: Amazonas and Bolívar). - Chamorro et al. 2019: 145 (Venezuela). Boilly 2018: 379 (Venezuela).
 
-<!-- image -->
-
--58.000
-
 Fig. 48. Species distribution. A . Eurysternus hamaticollis Balthasar, 1939. B . Eurysternus hypocrita Balthasar, 1939. Black circle = literature data.
+
+<!-- image -->
 
 ## Eurysternus impressicollis Castelnau, 1840
 
@@ -2922,11 +2912,9 @@ Harold 1880: 14 (Venezuela). - Candèze 1891: 330 (Venezuela: Carabobo: San Este
 
 Eurysternus  plebejus -  Ohaus  1909:  94  (cited  for  Ecuador). -Gillet  1911b:  26  (catalogue).  Blackwelder 1944: 197 (list). - Roze 1955: 41 (checklist for Venezuela). - Halffter &amp; Matthews 1966: 146 (cited for Ecuador). - Vulcano &amp; Pereira 1967: 547 (key). - Howden &amp; Young 1981: 14, 15 (key, redescription). - Jessop 1985: 1093, 1100 (key, distribution). - Escobar 1997: 422, 423 (diversity); 2000: 208 (checklist for Colombia). - Maes 1998: 654 (list for Nicaragua). Barbero 2001: 5 (cited for Nicaragua). - Medina et al. 2001: 135 (cited for Colombia). - Ratcliffe 2002: 11 (checklist for Panama). - Bustos-Gómez &amp; Lopera-Toro 2003: 61 (diet). - Morón 2003: 44 (cited  for  Mexico).  -  Noriega  2004:  40  (checklist  for Tinigua  Park,  Colombia).  -  HamelLeigue et  al. 2006:  16  (cited  for  Bolivia).  -  Kohlmann et  al. 2007:  29  (checklist).  -  Noriega et  al. 2007: 82 (list for Colombia). - Pulido-Herrera et  al. 2007: 307 (cited for Andean region of Colombia). - Génier 2009: 172, 289 (diagnosis, key). - Medina &amp; Pulido-Herrera 2009: 61
 
-<!-- image -->
-
--58.000
-
 Fig. 50. Species distribution. A . Eurysternus mexicanus Harold, 1869. B . Eurysternus plebejus Harold, 1880. Green diamond = CEMT collection data; black circle = literature data.
+
+<!-- image -->
 
 (diversity). - Camero 2010: 150, 168 (key, diagnosis). - Carvajal et al. 2011: 314-315 (cited for Ecuador). - Cultid-Medina et al. 2012: 65 (guide). - Krajcik 2012: 107 (list). - Silva et al. 2016: 7 (ecology, biogeography). - Solís &amp; Kohlmann 2012: 7 (checklist for Costa Rica). - Ferrer-Paris et al. 2013: 109 (list). - Ratcliffe et al. 2015: 195 (checklist for Peru). - Boilly 2018: 36-37 (key, distribution). - Chamorro et al. 2018: 95 (list for Ecuador); 2019: 149 (catalogue). - Hielkema &amp; Hielkema 2019: 88 (catalogue for the Guianas). - Nieto et al. 2020: 136 (report).
 
@@ -2994,7 +2982,7 @@ Andes mountains and Central Coast Mountain Range.
 
 Génier 2009: 113 (Venezuela: Aragua, Carabobo and Lara). - Ferrer-Paris et al. 2013: 109 (Venezuela: Miranda: Altos de Pipe).
 
-<!-- formula-not-decoded -->
+Eurysternus truncus Génier, 2009 Fig. 52A
 
 Eurysternus truncus Génier, 2009: 166 (original description). Type locality: Venezuela: Bolívar: 120 km S of El Dorado. Name-bearing type: holotype (CMNC), not examined.
 
@@ -3014,7 +3002,7 @@ Génier 2009: 167 (Venezuela: Bolívar).
 
 ## Eurysternus ventricosus Gill, 1990
 
-<!-- formula-not-decoded -->
+Fig. 52B
 
 Eurysternus  ventricosus Gill,  1990:  358  (original  description).  Type  locality:  Venezuela:  Bolívar: 120 km S of El Dorado. Name-bearing type: holotype (MIZA), not examined.
 
@@ -3044,7 +3032,7 @@ Genieridium Vaz-de-Mello, 2008: 26 (original description). Type species: Pedarid
 
 Genieridium - Krajcik 2012: 111 (list). - Hielkema &amp; Hielkema 2019: 45 (catalogue for the Guianas).
 
-<!-- formula-not-decoded -->
+Genieridium bordoni (Martínez, 1992) Fig. 53A-B
 
 Pedaridium bordoni Martínez 1992: 22 (original description). Type locality: Venezuela: Barinas: Santa Bárbara. Name-bearing type: holotype (MACN), examined by FZVM.
 
@@ -3146,7 +3134,7 @@ Malagoniella Martínez,  1961:  82  (original  description).  Type  species: Meg
 
 Malagoniella - Vulcano &amp; Pereira 1964: 574 (catalogue). - Halffter &amp; Matthews 1966: 260 (catalogue, distribution). - Halffter &amp; Martínez 1966: 114 (diagnosis); 1977: 33 (key). - Vulcano &amp; Pereira 1967: 547 (key for the Amazon). - Halffter &amp; Edmonds 1982: 139 (catalogue, distribution). Medina  &amp;  Lopera-Toro  2000:  301  (key).  -  Vaz-de-Mello  2000:  194  (checklist  for  Brazil).  Medina et al. 2001: 37 (checklist for Colombia). - Ratcliffe et al. 2002: 49 (key). - Halffter 2003: 23 (redescription). - Hamel-Leigue et al. 2006: 14 (list for Bolivia). - Vaz-de-Mello et al. 2011a: 21 (key). - Carvajal et al. 2011: 120 (diagnosis). - Krajcik 2012: 156 (list). - Solís &amp; Kohlmann 2012: 4 (checklist for Costa Rica). - Chamorro et al. 2018: 73, 96 (list for Ecuador); 2019: 160 (catalogue). - Hielkema &amp; Hielkema 2019: 80 (catalogue for the Guianas).
 
-<!-- formula-not-decoded -->
+Malagoniella astyanax astyanax
 
 Fig. 54B
 
@@ -3423,11 +3411,9 @@ Scarabaeus sulcator - Olivier 1789: 142 (redescription). - Fabricius 1792: 61 (r
 - Copris nisus -  Blanchard,  1846:  180  (comments).  - Burmeister 1874: 126 (list for Argentina). Martínez 1959: 71 (cited as synonym of Ontherus sulcator ).
 - Ontherus sulcator - Erichson 1847b: 761 (comments). - Harold 1869c: 59 (comments); 1869d: 1008 (catalogue). - Burmeister 1874: 126 (list for Argentina). - Gillet 1911a: 319 (list); 1911b: 58 (catalogue).  -  Bruch  1915:  541  (list).  -  Lucas  1920:  459  (catalogue).  -  Luederwaldt  1930: 106 (comments); 1931a: 371, 385, 389, 392, 408, 411, 416 (key, synonymy). - Pessôa &amp; Lane 1941: 456, 458 (key). - Blackwelder 1944: 206 (checklist). - Martínez 1959: 71 (catalogue). Vulcano &amp; Pereira, 1967: 583 (key). - Forsyth &amp; Gill 1993: 70 (as O. suclator [sic],  cited  for Guyana). - Escobar 2000: 209 (list). - Vaz-de-Mello 2000: 194 (checklist for Brazil). - Medina et al. 2001: 139 (checklist for Colombia). - Hamel-Leigue et al. 2006: 16 (inventory, cited for Bolivia). - Feer 2008: 62 (ecology, list). - Larsen et al. 2008: 1294 (list). - Krajcik 2012: 174
 
-<!-- image -->
-
--58.000
-
 Fig. 58. Species distribution. A . Ontherus pubens Génier, 1996. B . Ontherus sulcator (Fabricius, 1775). Black circle = literature data.
+
+<!-- image -->
 
 - (checklist, cited for Cayenne). - Boilly &amp; Vaz-de-Mello 2013: 112 (Fig. 43, key). - Ferrer-Paris et al. 2013: 109 (list). - Ratcliffe et al. 2015: 197 (checklist, cited for Peru).
 - Copris ovalipennis - Harold 1869a: 503 (comments); 1869c: 59 (comments). - Burmeister 1874: 126 (list for Argentina). - Luederwaldt 1931a: 386 (cited as synonym of Ontherus nisus ). - Martínez 1959: 71 (cited as synonym of Ontherus sulcator ).
@@ -3503,11 +3489,9 @@ Latreille, 1809 Fig. 59B
 
 Onthophagus curvicornis Latreille, 1809: 220, pl. 23 fig. 2 (original description). Type locality: Ecuador: Cotopaxi:  San  Francisco  de  Las  Pampas,  1300-1500  m.  Name-bearing  type:  neotype  (MZUF), designated by Rossini (2021), not examined.
 
-<!-- image -->
-
--62.000
-
 Fig. 59. Species distribution. A . Onthophagus bidentatus Drapiez, 1819. B . Onthophagus curvicornis Latreille, 1809. Green diamond = CEMT collection data; black circle = literature data.
+
+<!-- image -->
 
 - Onthophagus minax Kirsch, 1866: 215 (original description). Type locality: Colombia: Cundinamarca: Bogotá. Name-bearing type: lectotype (SMTD), designated by Rossini (2021).
 - Onthophagus  laevatus d'Orbigny,  1902:  69  (original  description).  Type  locality:  unknown.  The lectotype's provenance label indicates 'Delagoa', i.e., Delagoa Bay, or, as the locality is modernly called, Maputo Bay, in Mozambique, but this is certainly incorrect, as the species is exclusively South American (Rossini 2021). Name-bearing type: lectotype (MNHN), designated by Rossini (2021), not examined by us.
@@ -3547,11 +3531,9 @@ Onthophagus landolti landolti Pulido-Herrera &amp; Zunino 2007: 107 (cited as ju
 
 United States, Mexico, Belize, Guatemala, El Salvador, Nicaragua, Costa Rica, Panama, Colombia and Venezuela (Pulido-Herrera &amp; Zunino 2007).
 
-<!-- image -->
-
--58.000
-
 Fig. 60. Species  distribution. A . Onthophagus  landolti Harold  1880. B . Onthophagus  lebasi Boucomont,1932. Green diamond = CEMT collection data; black circle = literature data.
+
+<!-- image -->
 
 ## Subregions of Venezuela
 
@@ -3619,11 +3601,9 @@ Ontophagus [sic] osculatii Guérin-Méneville, 1855: 589 (original description).
 
 Onthophagus osculatii - Harold 1869d: 1034 (catalogue); 1880: 30 (comments). - Gillet &amp; Boucomont 1927: 207 (catalogue). - Boucomont 1932: 305 (synopsis). - Balthasar 1941: 352 (list); 1951: 338 (list).  - Blackwelder 1944: 212 (list). - Vulcano &amp; Pereira 1967: 564 (synopsis). - Martínez 1987:  69  (distribution).  -  Zunino  &amp;  Halffter  1997:  161  (classification).  -  Escobar  2000:  209 (checklist for Colombia). - Medina et al. 2001: 140 (checklist for Colombia). - Pulido-Herrera &amp; Zunino 2007: 112 (catalogue). - Hamel-Leigue et al. 2008: 43 (diversity). - Medina &amp; PulidoHerrera  2009:  61  (diversity).  -  Ratcliffe et  al. 2015:  (list  for  Peru).  -  Silva et  al. 2017:  490
 
-<!-- image -->
-
--58.000
-
 Fig. 61. Species distribution. A . Onthophagus marginicollis Harold, 1880. B . Onthophagus osculatii Guérin-Méneville, 1855. Green diamond = CEMT collection data; black circle = literature data.
+
+<!-- image -->
 
 (list). - Rossini et al. 2018a: 553 (revision, designation of neotype); 2018b: 10 (list of species of the osculatii complex). - Hielkema &amp; Hielkema 2019: 92 (catalogue for Guianas). - Storck-Tonon et al. 2020: 2426, 2432 (biodiversity).
 
@@ -3771,11 +3751,9 @@ Oxysternon festivum var. hilaris - Nevinson 1892: 8 (list).
 
 - Oxysternon festivum -Gillet 1911b: 87 (catalogue). - d'Olsoufieff 1924: 112 (diagnosis, distribution). Blackwelder 1944: 210 (list, distribution). - Martínez &amp; Clavijo 1990: 155 (comments). - Forsyth &amp; Gill 1993: 70 (list). - Feer 2000: 32 (list for French Guiana); 2008: 54, 56, 62 (ecology); 2013:
 
-<!-- image -->
-
--72.000
-
 Fig. 64. Species distribution. A . Oxysternon festivum festivum (Linnaeus, 1758). B . Oxysternon silenus Castelnau, 1840. Green diamond = CEMT collection data; black circle = literature data.
+
+<!-- image -->
 
 767 (list for French Guiana); 2016: 527-538 (conservation). - Vítolo 2000: 597 (key); 2004: 288 (diagnosis, distribution). - Medina et al. 2001: 140 (checklist for Colombia). - Larsen et al. 2008: 1294 (ecology, list). - Feer &amp; Pincebourde 2005: 30 (ecology, list). - Quintero &amp; Roslin 2005: appendix A (ecology). - Medina &amp; Pulido-Herrera 2009: 61 (diversity). - Brûlé et al. 2011b: 121; 2014: 183 (list for Montagne Pelée). - Larsen 2011: 99 (ecology, list for Suriname); 2013: 97 (list for Suriname). - Price &amp; Feer 2012: 327 (list). - Ferrer-Paris et al. 2013: 110 (list). - Bicknell et al. 2014: table S1 (ecology). - Feer &amp; Boissier 2015: 169 (list). - Boilly et al. 2016: 90 (key).
 
@@ -4246,7 +4224,7 @@ Plains,  System of hills and low sierras Lara-Falcón, Andes mountains, and Cen
 
 Martínez 1988a: 85 (Venezuela: Barinas: Santa Bárbara and Carabobo). - Génier &amp; Kohlmann 2003: 64, 76 (Venezuela: Aragua, Barinas, Carabobo and Táchira). - Ferrer-Paris et al . 2013: 110 (Venezuela: Yaracuy: Hacienda Guáquira). - Chamorro et al . 2019: 225 (Venezuela).
 
-<!-- formula-not-decoded -->
+Scatimus simulator Martínez, 1988 Fig. 71B
 
 Scatimus simulator Martínez, 1988a: 87 (original description). Type locality: Brazil: Roraima: Pacaraima: Surumu: Serra do Marari. Name-bearing type: holotype (MACN), examined by MC in 2014.
 
@@ -4495,11 +4473,9 @@ Maracaibo Depression, Plains, Peneplain of the Casiquiare River-Upper Orinoco, S
 
 Vulcano &amp; Pereira 1967: 573 (Venezuela). - Blanco 1988: 44 (Venezuela: Táchira). - Edmonds 2000: 12 (Venezuela: Amazonas: Yávita; Apure: San Fernando de Apure and Trapichote; Bolívar: Suapure: Río Caura; Táchira: Parque Nacional El Tamá, San Antonio de Capara and Caño Tigre). - Gámez &amp; Mora 2000: 17 (Venezuela). - Arnaud 2002b: 134 (Venezuela: Apure and Zulia). - Gámez 2004: 48, 58 (Venezuela: Barinas: Ezequiel Zamora: Reserva Forestal de Caparo and Alberto Arvelo Torrealba: Sector  Madre  Vieja:  Nuestra  Señora  del  Pilar;  Apure:  Muñoz:  Sector  El  Palmar:  Finca  Rancho Grande). - Vítolo 2004: 281 (Venezuela). - Noriega &amp; Acosta 2011: 111 (Venezuela). - Gámez &amp; Acconcia 2018: 70, 73 (Venezuela: Mérida).
 
-<!-- image -->
-
--58.000
-
 Fig. 75. Species distribution. A . Sulcophanaeus leander (Waterhouse, 1891). B . Sulcophanaeus steinheili (Harold, 1875). Green diamond = CEMT collection data; black circle = literature data.
+
+<!-- image -->
 
 ## Sulcophanaeus steinheili (Harold, 1875)
 
