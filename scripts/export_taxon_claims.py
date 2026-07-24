@@ -27,6 +27,8 @@ FIELDNAMES = [
     "material_examined_text",
     "broad_distribution_venezuela",
     "distribution_text",
+    "literature_venezuela",
+    "literature_text",
     "document_roles",
     "confidence",
     "gazetteer_status",
@@ -53,6 +55,7 @@ def _mentions_venezuela(claim) -> bool:
         claim.described_from_venezuela
         or claim.material_examined_venezuela
         or claim.broad_distribution_venezuela
+        or claim.literature_venezuela
     )
 
 
@@ -73,6 +76,8 @@ def _claim_row(claim) -> dict:
         "material_examined_text": claim.material_examined_text,
         "broad_distribution_venezuela": claim.broad_distribution_venezuela,
         "distribution_text": claim.distribution_text,
+        "literature_venezuela": claim.literature_venezuela,
+        "literature_text": claim.literature_text,
         "document_roles": "; ".join(claim.document_roles),
         "confidence": claim.confidence,
         "gazetteer_status": claim.gazetteer_status,

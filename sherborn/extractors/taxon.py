@@ -522,6 +522,7 @@ class TaxonExtractor:
                         claim.described_from_venezuela,
                         claim.material_examined_venezuela,
                         claim.broad_distribution_venezuela,
+                        claim.literature_venezuela,
                     )
                 )
                 # Applies regardless of confidence -- an INCOMPLETE
@@ -610,6 +611,7 @@ def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int
       - type_locality_text / described_from_venezuela
       - material_examined_text / material_examined_venezuela
       - distribution_text / broad_distribution_venezuela
+      - literature_text / literature_venezuela
 
     The block always starts with the synonymy list (where "Type locality:"
     lives) before any section heading appears, so text collected before
@@ -658,6 +660,7 @@ def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int
         claim.synonymy_text = synonymy_text
     material_text = " ".join(section_texts.get("material_examined", []))
     distribution_text = " ".join(section_texts.get("distribution", []))
+    literature_text = " ".join(section_texts.get("literature", []))
 
     locality_match = _TYPE_LOCALITY_RE.search(synonymy_text)
     if locality_match:
@@ -678,6 +681,10 @@ def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int
     if distribution_text:
         claim.distribution_text = distribution_text
         claim.broad_distribution_venezuela = "venezuela" in distribution_text.lower()
+
+    if literature_text:
+        claim.literature_text = literature_text
+        claim.literature_venezuela = "venezuela" in literature_text.lower()
 
 
 def _surname_in(authorship: str, document_author: str) -> bool:

@@ -182,18 +182,7 @@ verified against all 5 documents with no regressions.
   number as ground truth for validation purposes.
 
 **Two ideas from Marco for next session, not started:**
-- **Reverse Venezuela-mention audit.** Marco's own manual review method:
-  search the raw text for every literal "Venezuela," then walk backward
-  to the nearest taxon name. This is a different, complementary signal
-  from the pipeline's forward structural parse (heading -> scan forward
-  for content) — it doesn't depend on correctly recognizing the heading
-  first, so it's much harder to silently miss a species than the current
-  approach. Proposed as a standalone audit script: for each "Venezuela"
-  occurrence, find the nearest preceding taxon-shaped line, then flag any
-  case where that name has no matching claim at all, or has a claim not
-  flagged `mentions_venezuela=True`. Likely would have caught every bug
-  found in the 2026-07-22 session automatically instead of requiring a
-  manual PDF cross-check.
+- ~~**Reverse Venezuela-mention audit.**~~ Built 2026-07-24, see below.
 - **Locality gazetteer for implicit Venezuela mentions.** Older literature
   often doesn't say "Venezuela" explicitly, only a Venezuelan state
   (Aragua, Carabobo, Bolívar, Mérida, Táchira, Zulia, etc.) or a
@@ -209,6 +198,63 @@ verified against all 5 documents with no regressions.
   way the literal country name is. The state-level list is small and
   well-defined and worth doing first; historical/alternate place names
   are open-ended and will never have complete coverage.
+
+### Reverse Venezuela-mention audit, and a real bug it found (2026-07-24)
+
+Built `scripts/venezuela_mention_audit.py`: for every document node whose
+text contains the literal word "Venezuela", walks backward through the
+document to the nearest node that classifies as a genus/species name
+(reusing `TaxonHeadingClassifier`), independent of the pipeline's own
+forward section-aware parse. Flags any such taxon with no matching claim
+at all, or with a claim not counted as a Venezuela mention. Run against
+all 5 documents in `data/md/`.
+
+**Confirmed and fixed:** the `## Literature record(s)` section (citations
+of *other* papers reporting a species from a locality — the primary
+evidence for "records to be confirmed" / "erroneous records" tiered
+catalogues, where the species wasn't examined firsthand in this
+document) was captured into `_apply_venezuela_flags`'s internal
+`section_texts` but never actually checked for "venezuela", unlike
+`material_examined`/`distribution`. Added `TaxonClaim.literature_text` /
+`literature_venezuela`, checked the same way as the other three signals,
+and included in both the extractor's own `any_venezuela` role-tagging
+check and `export_taxon_claims.py`'s `_mentions_venezuela`. Verified on
+`2677-Article_Text-11743-1-10-20241010`/`scarabaeidae` (duplicate
+conversions of the same paper): Venezuela-flagged claims 167 → 175 (8
+"unconfirmed"-tier species recovered, e.g. `Canthon quadriguttatus`,
+`Scatimus ovatus`), total claim count unchanged at 226 (no new/duplicate
+claims, just corrected flags on existing ones), all 5 documents still
+process cleanly.
+
+**Two more bugs the audit surfaced in `12-Morales-3241`, not yet fixed**
+(Marco chose to fix only the literature-record gap this session):
+- **Docling ligature corruption breaks a heading regex.** Docling renders
+  "flavolineatus" as `"fl  avolineatus"` (extra spaces from a broken
+  ligature) — same bug family as the `formula-not-decoded` fix from
+  2026-07-22, a different document/mechanism. Breaks `_SPECIES_RE` (no
+  internal whitespace allowed in a species epithet), so `Eurygerris
+  flavolineatus` gets zero claims, AND the block-scan for the *previous*
+  species (`fuscinervis`) runs straight through into `flavolineatus`'s
+  own Material Examined/Distribution content, corrupting `fuscinervis`'s
+  claim too — its `distribution_text` ends up truncated and no longer
+  mentions Venezuela even though the real paragraph says "Venezuela
+  (primer registro)". 56 ligature-split words total in this document but
+  only 1 lands in a heading; other documents in the corpus show 0.
+- **Multi-citation paragraphs break the full-line `$` anchor.** When
+  docling glues a species name and its immediate synonymy citation into
+  one paragraph with no line break (instead of separate lines/paragraphs,
+  which is the more common case and works fine), the trailing text breaks
+  every name regex's end-anchor and the whole paragraph is classified
+  `NOT_A_TAXON` — same failure mode as the already-fixed trailing-"Fig."
+  case, but for arbitrary trailing content instead of just figure
+  references. Makes `Eurygerris beieri` and `Eurygerris atrekes` entirely
+  invisible (zero claims), and `atrekes`'s content bleeds into the
+  neighboring `summatis` claim. Looks like the bigger contributor of the
+  two in this document — affects 4 of the 11 species it describes.
+  Needs a real design decision (not just a regex tweak) on how to extract
+  a taxon name from the *start* of a longer text block without breaking
+  the deliberate full-line matching that keeps false positives down
+  elsewhere.
 
 ## Phase 2 — Additional document sources
 

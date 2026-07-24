@@ -48,6 +48,13 @@ class TaxonClaim(Claim):
     material_examined_venezuela: bool | None = None
     distribution_text: str | None = None
     broad_distribution_venezuela: bool | None = None
+    # "Literature record(s)" section -- citations of OTHER papers reporting
+    # this species from a locality, distinct from this document's own
+    # Material Examined. The primary evidence for "records to be confirmed"
+    # / "erroneous records" tiered catalogues, where the species itself
+    # wasn't examined firsthand in this document.
+    literature_text: str | None = None
+    literature_venezuela: bool | None = None
     synonymy_text: str | None = None
     # "confirmed" | "unconfirmed" | "erroneous" -- some catalogues (e.g.
     # EJT-style regional checklists) explicitly split their species list
