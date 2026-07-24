@@ -272,21 +272,51 @@ other two the same day):
   claim counts on the other 4 documents (these two bugs didn't happen to
   manifest there), confirming no regressions.
 
-- **Multi-citation paragraphs break the full-line `$` anchor — still
-  open.** When docling glues a species name and its immediate synonymy citation into
+- **Multi-citation paragraphs break the full-line `$` anchor — fixed
+  2026-07-25.** When docling glues a species name and its immediate synonymy citation into
   one paragraph with no line break (instead of separate lines/paragraphs,
   which is the more common case and works fine), the trailing text breaks
   every name regex's end-anchor and the whole paragraph is classified
   `NOT_A_TAXON` — same failure mode as the already-fixed trailing-"Fig."
   case, but for arbitrary trailing content instead of just figure
-  references. Makes `Eurygerris beieri` and `Eurygerris atrekes` entirely
-  invisible (zero claims), and `atrekes`'s content bleeds into the
-  neighboring `summatis` claim. Looks like the bigger contributor of the
-  two in this document — affects 4 of the 11 species it describes.
-  Needs a real design decision (not just a regex tweak) on how to extract
-  a taxon name from the *start* of a longer text block without breaking
-  the deliberate full-line matching that keeps false positives down
-  elsewhere.
+  references. Made `Eurygerris beieri`, `Eurygerris atrekes` and
+  `Tachygerris dentiferus` entirely invisible (zero claims), with
+  `atrekes`'s content bleeding into the neighboring `summatis` claim.
+
+  Fixed with `_SPECIES_WITH_TRAILING_TEXT_RE`, an unanchored fallback
+  tried only after the strict full-line `_SPECIES_RE` fails. **The regex
+  alone is nowhere near safe** — a normal synonymy-list opening line
+  ("Anomiopus alexandrei Canhedo, 2006: 434 (original description). Type
+  locality: ...") has exactly the same prefix shape, and a first attempt
+  matched 110 of them in `2677-Article_Text` alone: 226 → 340 claims and
+  Venezuela-flagged *dropped* 175 → 79, since each bogus claim also
+  truncated the preceding species' block scan. What makes it safe are two
+  post-match checks in `classify()`:
+  1. A fresh capitalized word must follow immediately — the actual
+     signature of a docling-glued block boundary (the next citation
+     starts with its own genus name). Ordinary synonymy lines continue
+     with a page locator or lowercase text (": 40 (original
+     description).") and are rejected. This does essentially all the
+     discriminating work on the current corpus.
+  2. The species epithet must reappear later in the text — a synonymy
+     list re-cites the same species under each subsequent combination.
+     Redundant with (1) on every document seen so far, but guards the
+     "Genus species Author, Year Type locality: Brazil..." shape, which
+     is everywhere in this corpus and which (1) alone would accept.
+
+  Also required a `{3,}` floor on the species epithet: without it the
+  two-author citation "Drake y Harris, 1934: 201." parses as
+  genus="Drake", species="y" (Spanish "and"), author="Harris".
+
+  Net effect on `12-Morales-3241`: 9 → 12 claims, all 11 real species now
+  present with no duplicates. All four other documents returned to their
+  exact pre-fix baselines (226/175, 27/9, 6/1), confirming the guards
+  hold. The one new audit flag in `12-Morales-3241` is a benign false
+  positive: genus-level distribution text for *Eurygerris* attributed to
+  the nearest preceding species, because the bare genus heading
+  "Eurygerris Hungerford y Matsuda, 1958b" isn't recognized at all —
+  `_GENUS_RE` requires a literal leading "Genus" keyword. Worth fixing
+  separately; the audit surfaced it, which is the audit doing its job.
 
 ## Phase 2 — Additional document sources
 

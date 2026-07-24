@@ -74,6 +74,47 @@ _SPECIES_RE = re.compile(
     r")?" + _TRAILING_FIGURE_RE + r"$"
 )
 
+# Fallback for when docling glues a species heading directly onto its own
+# immediate synonymy citation with no line break in between -- e.g.
+# "Eurygerris beieri (Drake y Harris, 1934) Gerris beieri Drake y Harris,
+# 1934: 200. Eurygerris beieri Hungerford y Matsuda, 1958: 168." (the
+# more common case is a genuine line break, which _SPECIES_RE's `$`
+# anchor already handles fine). Deliberately requires an author AND year
+# to be present -- unlike _SPECIES_RE, where that whole group is
+# optional -- and does NOT anchor at the end of the line.
+#
+# On its own this is NOT enough to be safe: a normal, already-correctly-
+# excluded synonymy-list paragraph -- the standard opening line of nearly
+# every species account in the 2677-Article_Text/scarabaeidae corpus,
+# e.g. "Anomiopus alexandrei Canhedo, 2006: 434 (original description).
+# Type locality: ..." -- has EXACTLY this "genus species Author, Year:
+# page (...)." shape too, just without a line break of its own either.
+# An earlier version of this fix matched 110 of these in that document
+# alone, each becoming a bogus duplicate claim AND breaking the preceding
+# species' block scan (226 -> 340 claims, Venezuela-flagged 175 -> 79).
+# The load-bearing safeguards are the two post-match checks in the caller
+# (classify(), below) -- see there. The species min-length ({3,}, not the
+# usual "+") is a third, narrower guard: without it a two-author citation
+# like "Drake y Harris, 1934: 201." parses as genus="Drake", species="y"
+# ("and" in Spanish, one letter), author="Harris" -- real Linnaean
+# epithets are never 1-2 letters.
+#
+# Real bug: made Eurygerris beieri and Eurygerris atrekes entirely
+# invisible in 12-Morales-3241 -- any further synonymy citations glued
+# onto the same line still aren't split out, but the species itself is
+# no longer silently dropped, and the block-scan for the PRECEDING
+# species now correctly stops here instead of running through it. Only
+# confirmed for regular species headings so far; a "Genus X Author, Year
+# ...trailing" or "new species ...trailing" case hasn't been seen yet, so
+# _GENUS_RE and _NEW_SPECIES_RE are unchanged.
+_SPECIES_WITH_TRAILING_TEXT_RE = re.compile(
+    r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+)"
+    r"(?:\s*\(\s*(?P<subgenus>[A-Z][A-Za-zëïöäüÀ-ÿ]+)\s*\))?"
+    r"\s+(?P<species>[a-zëïöäüÀ-ÿ\-]{3,})"
+    r"(?:\s+\((?P<paren_author>.+?),?\s*(?P<paren_year>\d{4})\)"
+    r"|\s+(?P<author>[A-ZÀ-ÿ].+?),?\s*(?P<year>\d{4}))"
+)
+
 # "LeConte, 1859 Fig. 15B" -- author/year fragment with no name attached.
 # Matched separately since it starts with a capitalized surname, not a
 # binomial, and would otherwise be misread as a bare genus.
@@ -280,6 +321,51 @@ class ClassifiedName:
     is_new_species: bool = False
 
 
+def _classify_species_match(
+    text: str, match: re.Match, *, allow_incomplete: bool
+) -> ClassifiedName:
+    """
+    Shared by both _SPECIES_RE and _SPECIES_WITH_TRAILING_TEXT_RE -- same
+    named groups, same paren-vs-plain author/year handling. The two
+    regexes only differ in whether trailing content after the match is
+    allowed, and whether a bare binomial with no author/year is a valid
+    (INCOMPLETE) result or should fall through as NOT_A_TAXON --
+    controlled here by allow_incomplete, since the open-ended trailing
+    regex requires an author/year match by construction and should never
+    reach the bare-binomial branch at all.
+    """
+    paren_author = match.group("paren_author")
+    paren_year = match.group("paren_year")
+    plain_author = match.group("author")
+    plain_year = match.group("year")
+
+    author = plain_author or paren_author
+    year_str = plain_year or paren_year
+
+    if author is None and year_str is None:
+        # Bare binomial, no author/year attached -- e.g. the other half
+        # of a split heading. Still useful (genus + species are known),
+        # just flagged as incomplete for review.
+        assert allow_incomplete
+        return ClassifiedName(
+            kind=TaxonNameKind.INCOMPLETE,
+            text=text,
+            genus=match.group("genus"),
+            subgenus=match.group("subgenus"),
+            species=match.group("species"),
+        )
+    return ClassifiedName(
+        kind=TaxonNameKind.SPECIES,
+        text=text,
+        genus=match.group("genus"),
+        subgenus=match.group("subgenus"),
+        species=match.group("species"),
+        authorship=author.strip() if author else None,
+        year=int(year_str) if year_str else None,
+        original_combination=paren_author is None,
+    )
+
+
 class TaxonHeadingClassifier:
     """
     Classifies a single line of text (from a Heading or Paragraph node) as
@@ -331,35 +417,38 @@ class TaxonHeadingClassifier:
 
         species_match = _SPECIES_RE.match(normalized)
         if species_match:
-            paren_author = species_match.group("paren_author")
-            paren_year = species_match.group("paren_year")
-            plain_author = species_match.group("author")
-            plain_year = species_match.group("year")
+            return _classify_species_match(text, species_match, allow_incomplete=True)
 
-            author = plain_author or paren_author
-            year_str = plain_year or paren_year
-
-            if author is None and year_str is None:
-                # Bare binomial, no author/year attached -- e.g. the other
-                # half of a split heading. Still useful (genus + species
-                # are known), just flagged as incomplete for review.
-                return ClassifiedName(
-                    kind=TaxonNameKind.INCOMPLETE,
-                    text=text,
-                    genus=species_match.group("genus"),
-                    subgenus=species_match.group("subgenus"),
-                    species=species_match.group("species"),
-                )
-            return ClassifiedName(
-                kind=TaxonNameKind.SPECIES,
-                text=text,
-                genus=species_match.group("genus"),
-                subgenus=species_match.group("subgenus"),
-                species=species_match.group("species"),
-                authorship=author.strip() if author else None,
-                year=int(year_str) if year_str else None,
-                original_combination=paren_author is None,
-            )
+        # Only tried once the strict full-line match above fails -- see
+        # _SPECIES_WITH_TRAILING_TEXT_RE's own comment for why this one
+        # requires an author/year and the strict one doesn't, and why
+        # these two checks (not the regex alone) are what make it safe.
+        trailing_match = _SPECIES_WITH_TRAILING_TEXT_RE.match(normalized)
+        if trailing_match:
+            remainder = normalized[trailing_match.end():]
+            # 1. A fresh capitalized word must start immediately. This is
+            #    what a docling-glued block boundary looks like -- the next
+            #    citation begins with its own genus name ("...1934) Gerris
+            #    beieri Drake..."). An ordinary synonymy-list opening line
+            #    instead continues its own citation with a page locator or
+            #    lowercase text (": 40 (original description).", "b, 2006)
+            #    record"), and is correctly rejected here. This check does
+            #    essentially all the discriminating work on the current
+            #    corpus.
+            # 2. The epithet must also reappear later in the text -- the
+            #    signature of a synonymy list re-citing the same species
+            #    under each subsequent combination. Redundant with (1) on
+            #    every document seen so far, but guards a shape (1) would
+            #    wrongly accept and that is everywhere in this corpus:
+            #    "Genus species Author, Year Type locality: Brazil...",
+            #    where the capitalized word after the year is section
+            #    prose, not a second citation.
+            if re.match(r"\s+[A-Z]", remainder) and re.search(
+                r"\b" + re.escape(trailing_match.group("species")) + r"\b",
+                remainder,
+                re.IGNORECASE,
+            ):
+                return _classify_species_match(text, trailing_match, allow_incomplete=False)
 
         return ClassifiedName(TaxonNameKind.NOT_A_TAXON, text)
 
