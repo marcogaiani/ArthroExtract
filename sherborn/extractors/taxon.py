@@ -54,6 +54,46 @@ _GENUS_RE = re.compile(
     r"(?P<author>.+?),?\s*(?P<year>\d{4})" + _TRAILING_FIGURE_RE + r"$"
 )
 
+# Same shape as _GENUS_RE but with no literal "Genus" keyword -- the far
+# more common convention in practice ("Propetes Walker, 1851",
+# "Antiteuchus Dallas, 1851", "Acanthocephalini Stål, 1870").
+#
+# DANGEROUS without the Heading-only restriction at the call site: a
+# bibliography line ("Harold E. 1868a. Monographie der gattung Canthon
+# ...") has the identical "Word Author, Year" prefix. Across the 10-doc
+# corpus this pattern matches 72 times, but ~65 of those are reference-
+# list entries -- and references are always Paragraph nodes, never
+# Headings, so requiring a Heading removes essentially all of them. Do
+# not relax that check without re-running the count.
+#
+# Matches suprageneric ranks too, since they are structurally
+# indistinguishable ("Coreinae Leach, 1815" is a subfamily,
+# "Acanthocephalini Stål, 1870" a tribe). Rank comes from the suffix --
+# see _RANK_BY_SUFFIX -- rather than recording every one of them as a
+# genus, which would put wrong data in the claims table.
+_BARE_SUPRASPECIFIC_RE = re.compile(
+    r"^(?P<name>[A-Z][a-zëïöäüÀ-ÿ']{2,})\s+"
+    r"(?P<author>[A-ZÀ-ÿ][^,]*?),?\s*(?P<year>\d{4})" + _TRAILING_FIGURE_RE + r"$"
+)
+
+# ICZN family-group endings. Only -inae/-ini are attested in this corpus;
+# -idae/-oidea are included because they are the same convention and cost
+# nothing, but have not been seen in a real heading here yet. Anything
+# without one of these endings is treated as a genus.
+_RANK_BY_SUFFIX = (
+    ("oidea", "superfamily"),
+    ("idae", "family"),
+    ("inae", "subfamily"),
+    ("ini", "tribe"),
+)
+
+
+def _suprageneric_rank(name: str) -> str:
+    for suffix, rank in _RANK_BY_SUFFIX:
+        if name.lower().endswith(suffix):
+            return rank
+    return "genus"
+
 # "Agamopus lampros Bates, 1887"
 # "Ateuchus aeneomicans (Harold, 1868)"
 # "Ateuchus calcaratus"                      <- name only (incomplete)
@@ -283,15 +323,22 @@ _TYPE_LOCALITY_RE = re.compile(
 
 # "Belostoma zecai Stefanello, new species" / "... Stefanello sp. nov."
 # "Tenagobia ( Romanogobia ) bolivariana Canejo & Moreira, sp. nov."
-#   -- author group allows spaces/"&"/"et al." (excludes only the comma
-#      that separates it from "sp. nov."), not just a single bare surname.
+# "Theritas silma Martins, Faynel, & Robbins, new species" -- a three-author
+#   list with INTERNAL commas. The author group was originally [^,]*?, which
+#   stops at the first comma, so this whole heading failed to match and the
+#   document (2016-MartinsFaynelRobbins) produced zero claims. Now allows
+#   commas inside the group; the lazy quantifier plus the required
+#   "new species"/"sp. nov." terminator still stops it running away.
+# "Propetes sakakibara sp. nov." -- no author at all, so the whole author
+#   group is optional. Safe because the "new species"/"sp. nov." marker is
+#   what actually identifies this pattern, not the author.
 # No year present at all -- the paper itself IS the original description,
 # more reliable signal than year/author matching against doc metadata.
 _NEW_SPECIES_RE = re.compile(
     r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+)"
     r"(?:\s*\(\s*(?P<subgenus>[A-Z][A-Za-zëïöäüÀ-ÿ]+)\s*\))?"
     r"\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+)\s+"
-    r"(?P<author>[A-ZÀ-ÿ][^,]*?),?\s*"
+    r"(?:(?P<author>[A-ZÀ-ÿ].*?),?\s*)?"
     r"(?:new species|sp\.\s*nov\.?|spec\.\s*nov\.?|gen\.\s*et\s*sp\.\s*nov\.?)"
     + _TRAILING_FIGURE_RE + r"$",
     re.IGNORECASE,
@@ -301,6 +348,11 @@ _NEW_SPECIES_RE = re.compile(
 class ClassifiedName:
     kind: TaxonNameKind
     text: str
+    # Only set for GENUS-kind names, where the rank may be suprageneric
+    # ("subfamily"/"tribe", inferred from the name's suffix) rather than a
+    # true genus. None everywhere else -- species-rank claims derive their
+    # rank from `kind` as before.
+    rank: str | None = None
     genus: str | None = None
     # Captured when present (e.g. "Tenagobia (Romanogobia) bolivariana")
     # but deliberately left out of the built scientific_name -- see
@@ -376,9 +428,11 @@ class TaxonHeadingClassifier:
     see conversation notes: species/genus/section labels can all render
     at the same heading level, and some genus lines never become headings
     at all, so this must inspect text content rather than node type/level.
+    The one exception is is_heading, which _BARE_SUPRASPECIFIC_RE needs to
+    stay safe -- see that pattern's comment.
     """
 
-    def classify(self, raw_text: str) -> ClassifiedName:
+    def classify(self, raw_text: str, *, is_heading: bool = False) -> ClassifiedName:
         text = html.unescape(raw_text).strip()
         text = _LIGATURE_SPLIT_RE.sub(r"\1", text)
         normalized = re.sub(r"\s+", " ", text)
@@ -391,10 +445,25 @@ class TaxonHeadingClassifier:
             return ClassifiedName(
                 kind=TaxonNameKind.GENUS,
                 text=text,
+                rank="genus",  # explicit "Genus X" keyword -- never suprageneric
                 genus=genus_match.group("genus"),
                 authorship=genus_match.group("author").strip(),
                 year=int(genus_match.group("year")),
             )
+
+        # Headings only -- reference-list entries share this exact shape.
+        if is_heading:
+            bare_match = _BARE_SUPRASPECIFIC_RE.match(normalized)
+            if bare_match:
+                name = bare_match.group("name")
+                return ClassifiedName(
+                    kind=TaxonNameKind.GENUS,
+                    text=text,
+                    rank=_suprageneric_rank(name),
+                    genus=name,
+                    authorship=bare_match.group("author").strip(),
+                    year=int(bare_match.group("year")),
+                )
 
         if _AUTHOR_FRAGMENT_RE.match(normalized):
             # Author/year with no attached name -- other half of a species
@@ -403,13 +472,17 @@ class TaxonHeadingClassifier:
 
         new_species_match = _NEW_SPECIES_RE.match(normalized)
         if new_species_match:
+            # None when the heading carries no author at all ("Propetes
+            # sakakibara sp. nov.") -- the "sp. nov." marker is what
+            # identifies the pattern, so the author stays optional.
+            new_species_author = new_species_match.group("author")
             return ClassifiedName(
                 kind=TaxonNameKind.SPECIES,
                 text=text,
                 genus=new_species_match.group("genus"),
                 subgenus=new_species_match.group("subgenus"),
                 species=new_species_match.group("species"),
-                authorship=new_species_match.group("author").strip(),
+                authorship=new_species_author.strip() if new_species_author else None,
                 year=None,  # not present in "new species"/"sp. nov." headings
                 original_combination=True,  # a new species is always original
                 is_new_species=True,
@@ -493,7 +566,13 @@ class TaxonExtractor:
             else:
                 classified.append((node, None, ""))
                 continue
-            classified.append((node, self._classifier.classify(text), text))
+            classified.append(
+                (
+                    node,
+                    self._classifier.classify(text, is_heading=isinstance(node, Heading)),
+                    text,
+                )
+            )
 
         claims: list[TaxonClaim] = []
         current_genus: str | None = None
@@ -529,7 +608,10 @@ class TaxonExtractor:
             if result.kind is TaxonNameKind.INCOMPLETE and not result.genus:
                 continue
 
-            if result.kind is TaxonNameKind.GENUS:
+            # Only a true genus may become the fallback parent for later
+            # species -- a tribe/subfamily heading must not be recorded as
+            # some species' parent genus.
+            if result.kind is TaxonNameKind.GENUS and result.rank == "genus":
                 current_genus = result.genus
 
             scientific_name = _build_scientific_name(result)
@@ -581,7 +663,12 @@ class TaxonExtractor:
 
             claim = TaxonClaim(
                 scientific_name=scientific_name,
-                rank="genus" if result.kind is TaxonNameKind.GENUS else "species",
+                # result.rank carries the suffix-inferred rank for bare
+                # suprageneric headings ("tribe"/"subfamily"); it is only
+                # ever set on GENUS-kind names.
+                rank=(result.rank or "genus")
+                if result.kind is TaxonNameKind.GENUS
+                else "species",
                 authorship=result.authorship,
                 # "new species"/"sp. nov." headings carry no year of their
                 # own -- the document's own year applies directly, no

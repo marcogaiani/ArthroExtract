@@ -318,6 +318,60 @@ other two the same day):
   `_GENUS_RE` requires a literal leading "Genus" keyword. Worth fixing
   separately; the audit surfaced it, which is the audit doing its job.
 
+### Corpus widened to 10 documents (2026-07-25)
+
+With the known bugs in the original 5 documents cleared, Marco converted 5
+more PDFs to test genuinely new structures rather than re-surface fixed
+ones. All five original documents came through at their exact prior
+baselines, confirming the day's fixes hold on new material. The new
+documents immediately exposed three more structural gaps, all now fixed:
+
+- **`_NEW_SPECIES_RE` author group stopped at the first comma.** It was
+  `[^,]*?`, built for "Canejo & Moreira"; a three-author list with
+  internal commas ("Theritas silma Martins, Faynel, & Robbins, new
+  species") failed to match, and `2016-MartinsFaynelRobbins` produced
+  **zero claims**. Now allows commas inside the group.
+- **`_NEW_SPECIES_RE` required an author at all.** "Propetes sakakibara
+  sp. nov." has none. The author group is now optional — the "sp.
+  nov."/"new species" marker is what identifies the pattern.
+- **Bare suprageneric headings were invisible.** `_GENUS_RE` requires a
+  literal leading "Genus" keyword, but the far more common convention is
+  just "Propetes Walker, 1851" / "Antiteuchus Dallas, 1851". Added
+  `_BARE_SUPRASPECIFIC_RE`.
+
+  This one is only safe because it is **restricted to Heading nodes**.
+  The pattern matches 72 times across the 10-document corpus, but ~65 of
+  those are reference-list entries ("Harold E. 1868a. Monographie der
+  gattung Canthon . Berliner ...") which share the identical "Word
+  Author, Year" prefix — and references are always Paragraph nodes,
+  never Headings. Do not relax that restriction without re-running the
+  count.
+
+  Suprageneric names are structurally indistinguishable from genera
+  ("Coreinae Leach, 1815" is a subfamily, "Acanthocephalini Stål, 1870"
+  a tribe), so rank is inferred from the ICZN family-group suffix
+  (`_RANK_BY_SUFFIX`: -oidea/-idae/-inae/-ini, else genus) rather than
+  recording every one as a genus. `TaxonClaim.rank` is free-form, so no
+  schema change was needed, but **downstream consumers now have to
+  expect ranks other than genus/species** — the Drupal export path in
+  particular. A tribe/subfamily is also explicitly barred from becoming
+  `current_genus`, so it can never be recorded as some species' parent
+  genus.
+
+Claim counts, new documents (before → after): `1137_Leavengood` 4 → 7,
+`2016-Martins` 0 → 1, `Coccoderus` 4 → 5, `Prando` 2 → 4,
+`cPcNLPnxTj3SNpMvfLBSvWb` 16 → 24. All five original documents
+unchanged.
+
+**Still open, found in this pass:**
+- **Abbreviated genus names aren't resolved.** `2016-Martins` still
+  yields only 1 claim from a 47 KB paper because it refers to its
+  species as "T. lisus", "T. viresco", "T. espiritosanto" throughout
+  after the first mention — standard taxonomic style. Resolving "T." back
+  to "Theritas" from the surrounding context would recover most of that
+  document, and this convention is near-universal in the literature, so
+  it likely affects every document in the corpus to some degree.
+
 ## Phase 2 — Additional document sources
 
 Deferred until Phase 1 runs reliably end-to-end. All sources are meant to
