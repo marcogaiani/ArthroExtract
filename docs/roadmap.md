@@ -226,22 +226,54 @@ conversions of the same paper): Venezuela-flagged claims 167 → 175 (8
 claims, just corrected flags on existing ones), all 5 documents still
 process cleanly.
 
-**Two more bugs the audit surfaced in `12-Morales-3241`, not yet fixed**
-(Marco chose to fix only the literature-record gap this session):
-- **Docling ligature corruption breaks a heading regex.** Docling renders
-  "flavolineatus" as `"fl  avolineatus"` (extra spaces from a broken
-  ligature) — same bug family as the `formula-not-decoded` fix from
-  2026-07-22, a different document/mechanism. Breaks `_SPECIES_RE` (no
-  internal whitespace allowed in a species epithet), so `Eurygerris
-  flavolineatus` gets zero claims, AND the block-scan for the *previous*
-  species (`fuscinervis`) runs straight through into `flavolineatus`'s
-  own Material Examined/Distribution content, corrupting `fuscinervis`'s
-  claim too — its `distribution_text` ends up truncated and no longer
-  mentions Venezuela even though the real paragraph says "Venezuela
-  (primer registro)". 56 ligature-split words total in this document but
-  only 1 lands in a heading; other documents in the corpus show 0.
-- **Multi-citation paragraphs break the full-line `$` anchor.** When
-  docling glues a species name and its immediate synonymy citation into
+**Two more bugs the audit surfaced in `12-Morales-3241`** (Marco chose to
+fix only the literature-record gap in the first pass; came back for the
+other two the same day):
+
+- **Docling ligature corruption breaks a heading regex — fixed
+  2026-07-25.** Docling renders "flavolineatus" as `"fl  avolineatus"`
+  (extra spaces from a broken ligature) — same bug family as the
+  `formula-not-decoded` fix from 2026-07-22, a different document/
+  mechanism. Broke `_SPECIES_RE` (no internal whitespace allowed in a
+  species epithet), so `Eurygerris flavolineatus` got zero claims, AND
+  the block-scan for the *previous* species (`fuscinervis`) ran straight
+  through into `flavolineatus`'s own Material Examined/Distribution
+  content, corrupting `fuscinervis`'s claim too. Fixed with
+  `_LIGATURE_SPLIT_RE`: rejoins `"fi"`/`"fl"` followed by 2+ spaces and a
+  lowercase letter, applied at the top of
+  `TaxonHeadingClassifier.classify()` before whitespace collapsing (which
+  runs after and would otherwise leave exactly one space — still enough
+  to break the regex). Only `"fi"`/`"fl"` confirmed so far; the other
+  standard Latin ligatures (`ffi`, `ffl`, `ff`) may need adding later if
+  seen. 56 ligature-split words total in this document but only 1 landed
+  in a heading; other documents in the corpus showed 0.
+- **Inline section-label matching breaks on docling's doubled internal
+  spaces — fixed 2026-07-25, found while verifying the ligature fix
+  above.** Turned out to be the bigger issue of the two, and not
+  isolated to one document. `_INLINE_SECTION_RE` (recognizes run-in
+  labels like `"Material examinado. Holotipo..."`) was matched against
+  the *uncollapsed* text, while the rest of the module already collapses
+  whitespace before comparing. Docling regularly inserts a doubled space
+  inside multi-word labels (`"Material  examinado"`, `"Distribución  y
+  microhábitats"`) — every one of these silently failed to match, so the
+  real content fell through to whatever section was already active
+  (usually `synonymy`) instead of switching to `material_examined`/
+  `distribution`. This is what made `fuscinervis`'s own real Venezuela
+  evidence ("VENEZUELA. MERIDA: ...") invisible even after the ligature
+  fix above landed. Doubled-internal-space patterns appear 114–376 times
+  per document across *all 5* documents in the corpus, not just this
+  one. Fixed by collapsing whitespace once in `_apply_venezuela_flags`
+  and `_is_section_boundary` and reusing that collapsed text for both the
+  exact-label check and the inline-regex match, instead of recomputing
+  (and getting different answers) in two places.
+
+  Net effect on `12-Morales-3241`: 8 → 9 claims (`flavolineatus`
+  recovered), 5 → 6 Venezuela-flagged, audit flags 3 → 0. No change to
+  claim counts on the other 4 documents (these two bugs didn't happen to
+  manifest there), confirming no regressions.
+
+- **Multi-citation paragraphs break the full-line `$` anchor — still
+  open.** When docling glues a species name and its immediate synonymy citation into
   one paragraph with no line break (instead of separate lines/paragraphs,
   which is the more common case and works fine), the trailing text breaks
   every name regex's end-anchor and the whole paragraph is classified

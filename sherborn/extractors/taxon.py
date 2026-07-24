@@ -24,6 +24,22 @@ class TaxonNameKind(Enum):
 # but NOT from taxon-name classification, since the two lists were
 # defined and maintained separately).
 
+# Docling sometimes fails to decode an "fi"/"fl" ligature glyph cleanly,
+# leaving a run of whitespace where the glyph boundary should be -- e.g.
+# "flavolineatus" comes out as "fl  avolineatus". A genuine word/sentence
+# boundary is never a double space immediately after "fi"/"fl" with no
+# intervening punctuation, so this is a safe, specific signal to rejoin --
+# unlike a general double-space collapse (which happens separately below
+# and isn't enough on its own: it leaves exactly one space, still enough
+# to break every name regex's contiguous-word match). Real bug: "##
+# Eurygerris fl  avolineatus (Champion, 1898)" classified as NOT_A_TAXON,
+# so the species got zero claims, AND the block-scan for the PRECEDING
+# species ran straight through into this one's own Material Examined/
+# Distribution content instead of stopping there, corrupting it too. Only
+# "fi"/"fl" confirmed against a real document so far; the other standard
+# Latin ligatures (ffi, ffl, ff) may need adding if seen elsewhere.
+_LIGATURE_SPLIT_RE = re.compile(r"(fi|fl)\s{2,}(?=[a-zëïöäüÀ-ÿ])")
+
 # Sometimes appended directly to a heading with no separating punctuation,
 # e.g. "Canthon bicolor Castelnau, 1840 Fig. 15A" or "Digitonthophagus
 # gazella Fig. 45A". Without this, the trailing text breaks every regex's
@@ -278,6 +294,7 @@ class TaxonHeadingClassifier:
 
     def classify(self, raw_text: str) -> ClassifiedName:
         text = html.unescape(raw_text).strip()
+        text = _LIGATURE_SPLIT_RE.sub(r"\1", text)
         normalized = re.sub(r"\s+", " ", text)
 
         if normalized.lower() in KNOWN_SECTION_LABELS:
@@ -590,7 +607,8 @@ def _is_section_boundary(node: object, result: ClassifiedName | None, text: str)
         return False
 
     clean_text = html.unescape(text)
-    normalized = re.sub(r"\s+", " ", clean_text).strip().lower()
+    collapsed = re.sub(r"\s+", " ", clean_text).strip()
+    normalized = collapsed.lower()
 
     if isinstance(node, Heading) and normalized in _BLOCK_TERMINATOR_HEADINGS:
         return True
@@ -598,7 +616,7 @@ def _is_section_boundary(node: object, result: ClassifiedName | None, text: str)
     if result.kind is TaxonNameKind.NOT_A_TAXON:
         if normalized in _SECTION_KIND_MAP:
             return True
-        if _INLINE_SECTION_RE.match(clean_text.strip()):
+        if _INLINE_SECTION_RE.match(collapsed):
             return True
 
     return False
@@ -628,7 +646,18 @@ def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int
             break  # reached the next taxon -- block ends here
 
         clean_text = html.unescape(text)
-        normalized = re.sub(r"\s+", " ", clean_text).strip().lower()
+        # Docling frequently inserts an extra internal space or two inside
+        # a multi-word label (e.g. "Material  examinado", "Distribución  y
+        # microhábitats") -- collapsed once here and reused for both the
+        # exact heading-label check and the inline-label regex below.
+        # Real bug: _INLINE_SECTION_RE was being matched against the
+        # uncollapsed text, so any doubled-space label silently failed to
+        # match at all, and its content fell through to whatever section
+        # was already active (usually "synonymy") instead of switching to
+        # "material_examined"/"distribution" -- affecting most documents
+        # in the corpus, not just one.
+        collapsed = re.sub(r"\s+", " ", clean_text).strip()
+        normalized = collapsed.lower()
 
         if isinstance(node, Heading) and normalized in _BLOCK_TERMINATOR_HEADINGS:
             break  # back matter (Discussion/References/etc.) -- block ends here
@@ -642,9 +671,9 @@ def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int
         # This species is known only from..." -- switch section and
         # keep only the remainder as this section's content, so the
         # label text itself doesn't pollute the stored section text.
-        inline_match = _INLINE_SECTION_RE.match(clean_text.strip())
+        inline_match = _INLINE_SECTION_RE.match(collapsed)
         if inline_match:
-            label = re.sub(r"\s+", " ", inline_match.group(1)).strip().lower()
+            label = inline_match.group(1).strip().lower()
             if label in _SECTION_KIND_MAP:
                 current_section = _SECTION_KIND_MAP[label]
                 remainder = inline_match.group(2)
