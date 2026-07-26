@@ -277,6 +277,14 @@ KNOWN_SECTION_LABELS = set(_SECTION_KIND_MAP.keys()) | {
     "discusión",
     "agradecimientos",
     "literatura citada",
+    # Cladistics/phylogenetics character-list headings -- same failure
+    # mode again ("Male"/"Female" read as genus, "terminalia"/"words" as
+    # species). Real bug: A_revised_morphology-based_phylogeny_of_Coccoderus
+    # produced bogus INCOMPLETE claims for all three of these section
+    # headings.
+    "key words",
+    "male terminalia",
+    "female terminalia",
 }
 
 # Some catalogues explicitly split their species list into reliability
@@ -334,14 +342,26 @@ _TYPE_LOCALITY_RE = re.compile(
 #   what actually identifies this pattern, not the author.
 # No year present at all -- the paper itself IS the original description,
 # more reliable signal than year/author matching against doc metadata.
+#
+# The marker alternation is wrapped in a scoped `(?i:...)` instead of
+# passing re.IGNORECASE to the whole compile -- a global flag also made
+# every `[A-Z]` above match lowercase letters, silently deleting the
+# "must start with a capital letter" safeguard the character classes were
+# there to enforce. Real bug: a docling-glued dichotomous-key fragment
+# that begins mid-sentence in lowercase ("ausente ou reduzido a uma
+# pequena convexidade... A. beckerae sp. nov.") matched in full, with
+# "ausente"/"ou" read as genus/species and the entire intervening key
+# text as a bogus 300-character "authorship" -- in
+# cPcNLPnxTj3SNpMvfLBSvWb_docling.md, confidence 1.0 (not even flagged
+# for review). Scoping the flag to just the marker keeps "Sp. Nov." /
+# "NEW SPECIES" case variants recognized without reopening this hole.
 _NEW_SPECIES_RE = re.compile(
     r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+)"
     r"(?:\s*\(\s*(?P<subgenus>[A-Z][A-Za-zëïöäüÀ-ÿ]+)\s*\))?"
     r"\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+)\s+"
     r"(?:(?P<author>[A-ZÀ-ÿ].*?),?\s*)?"
-    r"(?:new species|sp\.\s*nov\.?|spec\.\s*nov\.?|gen\.\s*et\s*sp\.\s*nov\.?)"
-    + _TRAILING_FIGURE_RE + r"$",
-    re.IGNORECASE,
+    r"(?i:new species|sp\.\s*nov\.?|spec\.\s*nov\.?|gen\.\s*et\s*sp\.\s*nov\.?)"
+    + _TRAILING_FIGURE_RE + r"$"
 )
 
 @dataclass(slots=True)
@@ -490,7 +510,27 @@ class TaxonHeadingClassifier:
 
         species_match = _SPECIES_RE.match(normalized)
         if species_match:
-            return _classify_species_match(text, species_match, allow_incomplete=True)
+            # The plain (non-parenthetical) author group is a lazy `.+?`
+            # with no upper bound, anchored only by "ends in 4 digits
+            # then $" -- and $ means the true end of the WHOLE node text,
+            # which for a Paragraph/BulletList can be an entire multi-
+            # sentence block, not just one heading line. Real bug: a
+            # bibliography paragraph beginning "Montes de Oca E. &
+            # Halffter G. 1995. Daily and seasonal activities... https://
+            # doi.org/10.1080/03946975.1995.10539277" matched IN FULL --
+            # genus="Montes", species="de", and the entire ~250-character
+            # rest of the citation (including its own embedded sentence
+            # periods) captured as "authorship", with the DOI's own
+            # trailing digits "9277" read as the year. Confidence 1.0,
+            # not even flagged for review. Every genuine author fragment
+            # actually seen in this corpus (e.g. "Nunes & Vaz-de-Mello",
+            # "Martínez &amp; Martínez") is a bare surname list with no
+            # internal period, so rejecting any plain-author match whose
+            # captured text contains "." is a safe, well-evidenced guard
+            # -- re-run this check across the corpus before relaxing it.
+            plain_author = species_match.group("author")
+            if plain_author is None or "." not in plain_author:
+                return _classify_species_match(text, species_match, allow_incomplete=True)
 
         # Only tried once the strict full-line match above fails -- see
         # _SPECIES_WITH_TRAILING_TEXT_RE's own comment for why this one
@@ -758,11 +798,43 @@ class TaxonExtractor:
                         roles = ["original_description"]
                     claim.document_roles = roles
 
-            # A Heading-level species account opens (or re-opens) a
-            # synonymy zone: names found on Paragraph/BulletList nodes
-            # before the next recognized section belong to this account's
-            # synonymy list, not to a new species.
-            if isinstance(node, Heading) and claim.rank == "species":
+            # A species account -- Heading OR a bare "Genus species
+            # (Author, Year)" Paragraph that IS the account's own opening
+            # line -- opens (or re-opens) a synonymy zone: names found on
+            # Paragraph/BulletList nodes before the next recognized
+            # section belong to this account's synonymy list, not to a
+            # new species. Originally Heading-only, on the assumption
+            # that every species account gets its own heading. Real bug:
+            # cPcNLPnxTj3SNpMvfLBSvWb_docling.md has "Antiteuchus mixtus
+            # (Fabricius, 1787)" and "Antiteuchus macraspis (Perty, 1834)"
+            # as plain Paragraphs (docling dropped their "##" markup,
+            # inconsistently -- most other species accounts in the same
+            # document DO get one). Since the zone never (re)opened,
+            # their own real junior synonyms just after them ("Dinocoris
+            # macraspis", "Mecistorhinus (Mecistorhinus) unicolor") fell
+            # outside any zone and became bogus independent species
+            # claims instead of synonyms. Not Heading-gated any more --
+            # `claim.rank == "species"` already implies the ENTIRE node
+            # text matched one of the anchored `^...$` name regexes with
+            # nothing else on the line, which is already indistinguishable
+            # from a heading in practice; a mid-paragraph mention could
+            # never satisfy that on its own.
+            #
+            # `and not is_synonym` is required -- without it, a synonym
+            # citation that itself happens to carry its own author/year
+            # (e.g. "Ontherus mirandai Pereira, 1954b: 461 (original
+            # description)...") would re-open the zone under ITS OWN
+            # name, and the very next real mention of the true accepted
+            # name would then be misread as a synonym OF that synonym.
+            # Real bug found writing this fix, in
+            # 2677-Article_Text-11743-1-10-20241010_docling.md: "Ontherus
+            # lichyi" (the accepted name, already its own Heading earlier)
+            # got reclassified as taxonomic_status=synonym of "Ontherus
+            # mirandai" (one of its own junior synonyms) purely because
+            # the synonym's citation reopened the zone. Headings are
+            # unaffected either way, since is_synonym is already always
+            # False there by construction (see its own condition above).
+            if claim.rank == "species" and not is_synonym:
                 synonymy_zone_heading = scientific_name
 
             claims.append(claim)

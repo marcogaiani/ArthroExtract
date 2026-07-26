@@ -372,6 +372,115 @@ unchanged.
   document, and this convention is near-universal in the literature, so
   it likely affects every document in the corpus to some degree.
 
+### User-driven audit against the source PDFs, round 2 (2026-07-26)
+
+Marco re-ran full-corpus extraction after the 10-document widening and checked
+every `_venezuela_claims.csv` against its source PDF -- same review method as
+2026-07-22, applied to the wider corpus. Found four bugs, all fixed:
+
+- **`_NEW_SPECIES_RE` compiled with a global `re.IGNORECASE`.** The flag also
+  made every `[A-Z]` character class in the pattern match lowercase letters,
+  silently deleting the "must start with a capital letter" safeguard those
+  classes exist to enforce. A docling-glued dichotomous-key fragment that
+  begins mid-sentence in lowercase ("ausente ou reduzido a uma pequena
+  convexidade... A. beckerae sp. nov.") matched in full in
+  `cPcNLPnxTj3SNpMvfLBSvWb_docling.md` -- "ausente"/"ou" read as genus/
+  species, confidence 1.0, not even flagged for review. Fixed by scoping the
+  case-insensitivity to just the "new species"/"sp. nov." marker via a scoped
+  `(?i:...)` group instead of a global flag.
+- **Bare two-word "Capitalized lowercase" headings with no author/year are
+  read as an INCOMPLETE species fragment**, on the assumption (correct
+  elsewhere in the corpus) that this shape is the other half of a species
+  heading split by a page break. `A_revised_morphology-based_phylogeny_of_
+  Coccoderus_docling.md` is a cladistics paper with morphological
+  section headings shaped the same way -- "Key words", "Male terminalia",
+  "Female terminalia" -- each became a bogus claim. Restricting the bare-
+  binomial case to headings only was tried and rejected: ~80 real species
+  names in `2677-Article_Text`/`scarabaeidae` checklists are cited with no
+  author/year at all and are NOT headings, so that would have deleted
+  correct data. Fixed narrowly instead by adding the three specific labels
+  to `KNOWN_SECTION_LABELS`. Side effect: the bogus "Key words" heading had
+  been wrongly opening a synonymy zone, which caused the paper's own new
+  species `Coccoderus trimaculatus sp. nov.` to be misclassified as a
+  *synonym of "Key words"* instead of its own species with no Material
+  Examined/Distribution data of its own. Now correctly a top-level species
+  with `original_description` role and full evidence text.
+- **`_SPECIES_RE`'s plain (non-parenthetical) author group is an unbounded
+  lazy `.+?`, anchored only by "ends in 4 digits then end-of-string".**
+  For a Paragraph/BulletList (unlike a short heading line), "end-of-string"
+  can be hundreds of characters away. A bibliography paragraph in
+  `2677-Article_Text`/`scarabaeidae` -- "Montes de Oca E. & Halffter G.
+  1995. Daily and seasonal activities... https://doi.org/10.1080/
+  03946975.1995.10539277" -- matched in full: genus="Montes", species="de",
+  and the entire ~250-character rest of the citation (including its own
+  embedded sentence periods) captured as "authorship", with the DOI's own
+  trailing digits read as the year. Confidence 1.0. Scanned every genuine
+  non-heading author match in the corpus and found none contain a period
+  (real ones are bare surname lists: "Nunes & Vaz-de-Mello", "Martínez &amp;
+  Martínez") -- fixed by rejecting any plain-author match whose captured
+  text contains ".". Re-run this scan before relaxing the guard.
+- **A species account's own opening line was assumed to always be a
+  Heading**, and only a Heading was allowed to (re)open a synonymy zone for
+  the bare names that follow it. `cPcNLPnxTj3SNpMvfLBSvWb_docling.md` has
+  "Antiteuchus mixtus (Fabricius, 1787)" and "Antiteuchus macraspis (Perty,
+  1834)" as plain Paragraphs -- docling dropped their "##" markup, while
+  most other species accounts in the same document got one. Since the zone
+  never opened, their real junior synonyms just after them ("Dinocoris
+  macraspis", "Mecistorhinus (Mecistorhinus) unicolor") fell outside any
+  zone and became bogus independent species claims instead of synonyms of
+  the right accepted name. Fixed by dropping the Heading restriction and
+  keying off `claim.rank == "species" and not is_synonym` instead --
+  already implies the whole node text matched a name regex with nothing
+  else on the line, indistinguishable from a heading in practice. First
+  attempt over-corrected: reopening the zone for a synonym citation that
+  itself parses as SPECIES-kind (has its own author/year, e.g. "Ontherus
+  mirandai Pereira, 1954b: 461 (original description)...") caused the
+  *next* real name to be misread as a synonym of that synonym -- caught by
+  re-diffing the full corpus before considering the fix done; `and not
+  is_synonym` closed the hole. Confirmed generalizing correctly beyond the
+  Antiteuchus paper: also fixed `Belostoma foveolatum`→`Zaitha foveolata`,
+  `Halobatopsis platensis`→`Trepobates platensis`, `Appasus quadrivittatus`
+  →`Sphaerodema quadrivittatus`, and `Ontherus lichyi`/`Ontherus mirandai`
+  in `2677-Article_Text`/`scarabaeidae` (this last one only after the
+  `is_synonym` correction).
+
+Net effect: 538 → 532 total claims across the 10-document combined review
+export (6 bogus entries removed), zero unintended line-count changes
+anywhere else in the corpus after the `is_synonym` correction, confirmed by
+diffing all ten documents' full claim sets field-by-field.
+
+**Found, not a bug -- needs Marco's judgment:** Marco flagged `Antiteuchus
+exiguus` and `Antiteuchus costaricensis` as false positives in
+`cPcNLPnxTj3SNpMvfLBSvWb`'s Venezuela-flagged claims. Both check out against
+the source PDF as literal, correctly-parsed text: `A. exiguus`'s own
+Material Examined lists "VENEZUELA, Amazonas: Cerro da Neblina" for its
+holotype, and `A. costaricensis`'s Distribution lists "VENEZUELA, Tachira:
+Rio Frio". Not a pipeline defect -- if these are wrong, it's a disagreement
+with the source paper's own stated locality data, which is outside what the
+extractor can adjudicate.
+
+**Found, not fixed -- needs a new capability, not a regex tweak:** Marco
+flagged four missing Coccoderus species (`bisignatus`, `spinulicornis`,
+`longespinicornis`, `sexguttatus`) in
+`A_revised_morphology-based_phylogeny_of_Coccoderus`. Root cause: they exist
+only inside two Markdown Table nodes -- a clean "Table 1. List of species of
+Coccoderus" manifest, and a badly garbled two-column identification key that
+docling flattened to one column, scrambling reading order for roughly half
+its rows. `TaxonExtractor.extract()` doesn't process `Table` nodes at all
+right now (they fall into an `else: continue` alongside Figures). All four
+target rows are among the intact ones in the key (clean trailing "...
+VENEZUELA, ... Coccoderus bisignatus Buquet, 1840" shape) and appear
+verbatim in Table 1 too. Tables also appear in half the corpus for
+non-key purposes (institution-abbreviation glossaries, distance matrices,
+summary counts) that must not start producing claims. This needs: Table-row
+support in the extractor, a new trailing-citation regex (search from the
+row's end rather than match from its start -- the opposite anchoring from
+every existing regex here), and a way to capture the country list that
+precedes the citation in the SAME row as that claim's own distribution text,
+since there's no separate forward-scanned section to find it in. Scoped as
+real feature work, not started this session -- deferred pending Marco's
+priority call.
+
 ## Phase 2 — Additional document sources
 
 Deferred until Phase 1 runs reliably end-to-end. All sources are meant to
