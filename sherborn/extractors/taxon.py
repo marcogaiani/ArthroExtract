@@ -46,7 +46,32 @@ _LIGATURE_SPLIT_RE = re.compile(r"(fi|fl)\s{2,}(?=[a-zëïöäüÀ-ÿ])")
 # `$` end-anchor and the whole line silently fails to match at all -- not
 # even a low-confidence INCOMPLETE result. Real bug: 25 headings in one
 # document alone were producing zero claims because of this.
-_TRAILING_FIGURE_RE = r"(?:\s+Figs?\.\s*\d+[A-Za-z]?(?:[-–][A-Za-z0-9]+)?)?"
+#
+# A second shape, added later: a trailing figure reference wrapped in its
+# OWN parentheses, with multiple comma-separated ranges, appearing either
+# after a plain "Genus species Author, Year" citation ("Antiteuchus
+# bartletti Ruckes, 1964 (Figs. 112-118, 304)") or with NO author/year at
+# all ("Antiteuchus rufitarsus (Figs. 55-61, 302)" -- its citation appears
+# separately, in the next synonymy paragraph). At least 13 headings share
+# this shape in cPcNLPnxTj3SNpMvfLBSvWb_docling.md alone. Real bug: with
+# neither shape recognized, these headings classified as NOT_A_TAXON --
+# and since _apply_venezuela_flags's block-scan only stops at a GENUS/
+# SPECIES(/INCOMPLETE-with-genus) result, the PRECEDING species' scan ran
+# straight through the invisible heading and swallowed the next species'
+# entire redescription and material examined, including its real
+# locality data. Confirmed: this is exactly how "Antiteuchus exiguus"
+# (a real Brazil, Amazonas species) ended up with a bogus "VENEZUELA,
+# Amazonas: Cerro da Neblina" record -- that locality is actually
+# rufitarsus's own holotype, found by Marco checking the source PDF
+# directly against the extracted claim.
+_FIGURE_LIST_RE = (
+    r"\d+[A-Za-z]?(?:[-–][A-Za-z0-9]+)?"
+    r"(?:,\s*\d+[A-Za-z]?(?:[-–][A-Za-z0-9]+)?)*"
+)
+_TRAILING_FIGURE_RE = (
+    r"(?:\s+Figs?\.\s*" + _FIGURE_LIST_RE + r"|"
+    r"\s*\(\s*Figs?\.\s*" + _FIGURE_LIST_RE + r"\s*\))?"
+)
 
 # "Genus Ateuchus Weber, 1801" / "Genus Bdelyropsis Pereira et al. , 1960"
 _GENUS_RE = re.compile(
@@ -887,9 +912,33 @@ def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int
     current_section = "synonymy"
 
     for node, result, text in classified[start_index + 1:]:
-        if result is not None and result.kind in (
-            TaxonNameKind.GENUS,
-            TaxonNameKind.SPECIES,
+        if result is not None and (
+            result.kind in (TaxonNameKind.GENUS, TaxonNameKind.SPECIES)
+            # An INCOMPLETE Heading still marks the start of a new taxon
+            # entry as long as a genus was actually parsed -- a species
+            # heading missing its own author/year (its citation given
+            # separately in the next paragraph, e.g. "Antiteuchus
+            # rufitarsus (Figs. 55-61, 302)") was invisible to this
+            # check, so the block-scan ran straight through it -- see
+            # _TRAILING_FIGURE_RE's comment for the real bug this caused.
+            #
+            # Restricted to Heading nodes -- NOT any bare INCOMPLETE
+            # mention with a genus. Real bug found testing this fix: a
+            # bare synonym-citation fragment on a Paragraph/BulletList
+            # (docling splits "Ontherus mirandai - Pereira & Martínez
+            # 1960: 49 (cited as synonym of Ontherus lichyi)." into three
+            # pieces around the two italicized names) also has
+            # kind=INCOMPLETE with a genus, but it's restating a name
+            # from within the CURRENT species' own synonymy list, not
+            # starting a new one. Without the Heading restriction, this
+            # stopped Ontherus lichyi's own block-scan several nodes
+            # before it ever reached its real Material Examined section,
+            # deleting its genuine "VENEZUELA - 1 ..." locality data.
+            or (
+                result.kind is TaxonNameKind.INCOMPLETE
+                and result.genus
+                and isinstance(node, Heading)
+            )
         ):
             break  # reached the next taxon -- block ends here
 

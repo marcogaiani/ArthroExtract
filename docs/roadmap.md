@@ -449,15 +449,67 @@ export (6 bogus entries removed), zero unintended line-count changes
 anywhere else in the corpus after the `is_synonym` correction, confirmed by
 diffing all ten documents' full claim sets field-by-field.
 
-**Found, not a bug -- needs Marco's judgment:** Marco flagged `Antiteuchus
-exiguus` and `Antiteuchus costaricensis` as false positives in
-`cPcNLPnxTj3SNpMvfLBSvWb`'s Venezuela-flagged claims. Both check out against
-the source PDF as literal, correctly-parsed text: `A. exiguus`'s own
-Material Examined lists "VENEZUELA, Amazonas: Cerro da Neblina" for its
-holotype, and `A. costaricensis`'s Distribution lists "VENEZUELA, Tachira:
-Rio Frio". Not a pipeline defect -- if these are wrong, it's a disagreement
-with the source paper's own stated locality data, which is outside what the
-extractor can adjudicate.
+### Antiteuchus false-Venezuela-flag correction, round 3 (2026-07-26, same day)
+
+Round 2 above closed by telling Marco the `A. exiguus`/`A. costaricensis`
+Venezuela flags were "correctly parsed, not a bug -- if wrong, it's a
+disagreement with the source paper." That was wrong, and Marco caught it by
+photographing both species' actual Material Examined sections from the PDF:
+`A. exiguus`'s real holotype/paratypes are all Brazil, Amazonas (Rio Urucu,
+Juruá, Coari); `A. costaricensis`'s real distribution is Costa Rica and
+Panama only. Neither mentions Venezuela anywhere. The lesson: "the extracted
+text matches literal words in the PDF" is not the same check as "the
+extracted text is actually this species' own text" -- the claim's evidence
+came from the right document but the wrong species' section, and no amount
+of re-reading the extracted text alone would have caught that; it took the
+source PDF.
+
+Root cause: at least 13 species headings in this one document have a
+trailing figure reference wrapped in its own parentheses, e.g. "Antiteuchus rufitarsus
+(Figs. 55-61, 302)" (no author/year -- its citation is a separate paragraph
+right after) or "Antiteuchus bartletti Ruckes, 1964 (Figs. 112-118, 304)"
+(a normal citation, PLUS a second trailing parenthetical). No regex here
+handled either shape, so these headings classified as `NOT_A_TAXON` --
+invisible both as their own claim AND, more damagingly, as a stop condition
+for `_apply_venezuela_flags`'s forward block-scan of the PRECEDING species.
+`A. exiguus`'s scan ran straight through the entirety of `A. rufitarsus`'s
+own heading, redescription, and holotype record (including ITS real
+"VENEZUELA, Amazonas: Cerro da Neblina" locality) before finally stopping
+several species later. `A. costaricensis` similarly absorbed part of `A.
+melanoleucus`'s real "VENEZUELA, Tachira: Rio Frio" distribution.
+
+Fixed in two parts:
+1. Extended `_TRAILING_FIGURE_RE` with a second alternative for the
+   parenthesized `(Figs. N[-M][, N2...])` shape, on top of the existing
+   bare (unparenthesized) form.
+2. `_apply_venezuela_flags`'s block-scan only stopped at a `GENUS`/`SPECIES`
+   result; extended to also stop at an `INCOMPLETE` result with a genus
+   parsed (a species heading citing no inline author/year is still a new
+   taxon starting). **Restricted to Heading nodes** -- first attempt
+   without that restriction caused a real regression: a docling italics-
+   splitting artifact renders "*Ontherus mirandai* - Pereira & Martínez
+   1960: 49 (cited as synonym of *Ontherus lichyi*)." as three separate
+   Paragraph/BulletList fragments, and the bare "Ontherus mirandai"
+   fragment is `INCOMPLETE`-with-genus but is NOT a new species -- it's
+   restating a name from within `Ontherus lichyi`'s own synonymy list. Without
+   the Heading restriction, this incorrectly truncated `Ontherus lichyi`'s
+   own block-scan several nodes early, deleting its genuine Material
+   Examined data. Caught by re-diffing the full corpus before considering
+   the fix done, same discipline as the `is_synonym` fix earlier this day.
+
+Net effect on `cPcNLPnxTj3SNpMvfLBSvWb`: 24 → 47 claims (22 previously-
+invisible species recovered: `pictus`, `guianensis`, `amplus`, `supinatus`,
+`fulvescens`, `confinium`, `nigricans`, `sepulcralis`, `innocens`,
+`rolstoni`, `nebulosus`, `pallescens`, `rideri`, `radians`, `tripterus`,
+`graziae`, `rufitarsus`, `ruckesi`, `geometricus`, `peruensis`, `mimeticus`,
+`bartletti`), `A. exiguus`/`A. costaricensis` correctly dropped from
+Venezuela-flagged claims, `A. rufitarsus`/`A. melanoleucus` correctly added
+(both genuinely Venezuela-occurring per their own now-correctly-scoped
+text). Also recovered 2 more previously-invisible species elsewhere in the
+corpus (`Tenagobia socialis`, `Australambrysus margaritifer` in
+`Canejoetal2026AnewspeciesofTenagobia`, same trailing-figure-reference
+shape). Confirmed zero changes to any other document's claim set after the
+Heading restriction. Combined review export: 532 → 557 total claims.
 
 **Found, not fixed -- needs a new capability, not a regex tweak:** Marco
 flagged four missing Coccoderus species (`bisignatus`, `spinulicornis`,
