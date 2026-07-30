@@ -52,6 +52,106 @@ def fetch_bibtex_from_doi(doi: str, timeout: float = 10.0) -> str | None:
         return None
 
 
+_ENTRY_HEADER_RE = re.compile(r"@(\w+)\s*\{")
+_FIELD_START_RE = re.compile(r"([A-Za-z][\w.]*)\s*=")
+
+
+def parse_bibtex_entry(bibtex_text: str) -> dict:
+    """
+    Parse a single-entry BibTeX record into a flat field dict (keys
+    lowercased, values HTML-unescaped and whitespace-collapsed), plus
+    "_entry_type" and "_citekey".
+
+    Brace-depth aware rather than comma-split, since values routinely
+    contain their own top-level commas (e.g. a title with a comma in it).
+    The citekey is intentionally *not* trusted to end at the first comma:
+    real DOI-negotiated records have been observed with a stray
+    comma-separated second token before any real field starts (e.g.
+    "@article{Leavengood_Jr__2025, jr._hodecek_2025, title={...}"), so the
+    citekey is instead everything before the first top-level
+    "identifier =" match.
+    """
+    text = bibtex_text.strip()
+    header = _ENTRY_HEADER_RE.match(text)
+    entry_type = header.group(1).lower() if header else ""
+    body = text[header.end():] if header else text
+    body = body.rstrip()
+    if body.endswith("}"):
+        body = body[:-1]
+
+    n = len(body)
+    depth = 0
+    first_field_pos = None
+    j = 0
+    while j < n:
+        ch = body[j]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        elif depth == 0 and _FIELD_START_RE.match(body, j):
+            first_field_pos = j
+            break
+        j += 1
+
+    if first_field_pos is None:
+        return {"_entry_type": entry_type, "_citekey": body.strip().rstrip(",").strip()}
+
+    citekey = body[:first_field_pos].strip().rstrip(",").strip()
+    fields: dict[str, str] = {}
+    i = first_field_pos
+    while i < n:
+        while i < n and body[i] in " \t\n,":
+            i += 1
+        if i >= n:
+            break
+        match = _FIELD_START_RE.match(body, i)
+        if not match:
+            break
+        name = match.group(1).lower()
+        i = match.end()
+        while i < n and body[i] in " \t\n":
+            i += 1
+
+        if i < n and body[i] == "{":
+            value_depth = 1
+            k = i + 1
+            while k < n and value_depth > 0:
+                if body[k] == "{":
+                    value_depth += 1
+                elif body[k] == "}":
+                    value_depth -= 1
+                k += 1
+            value = body[i + 1:k - 1]
+            i = k
+        elif i < n and body[i] == '"':
+            k = body.find('"', i + 1)
+            if k == -1:
+                k = n
+            value = body[i + 1:k]
+            i = k + 1
+        else:
+            k = i
+            bare_depth = 0
+            while k < n:
+                c = body[k]
+                if c == "{":
+                    bare_depth += 1
+                elif c == "}":
+                    bare_depth -= 1
+                elif c == "," and bare_depth == 0:
+                    break
+                k += 1
+            value = body[i:k].strip()
+            i = k
+
+        fields[name] = html.unescape(re.sub(r"\s+", " ", value.strip()))
+
+    fields["_entry_type"] = entry_type
+    fields["_citekey"] = citekey
+    return fields
+
+
 def parse_citation_line(raw_text: str) -> dict | None:
     """
     Fallback parse of an embedded "how to cite this paper" line, used only

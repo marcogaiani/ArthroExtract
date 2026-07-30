@@ -40,10 +40,38 @@ through this list on real data.
       (`fetch_bibtex_from_doi`, previously written but unused) with a
       `keywords` field listing every taxon extracted from that document.
       This is the taxon-to-bibliography link for the Drupal import.
-- [ ] Full Drupal export path (node/field mapping, actual import format
-      beyond the BibTeX keyword link) — not started
-- [ ] Test coverage for the extractor/gazetteer/bibliography modules — tests
-      currently only cover the Markdown parser and Document model
+- [x] Drupal bibliography-node export (`sherborn/exporters/drupal_bibliography.py`,
+      `scripts/export_drupal_bibliography.py`) — one row per document in
+      Zotero's own CSV export shape (same 87 columns, BOM, full quoting),
+      matching the format arthropoda.net's Drupal import already consumes.
+      `Manual Tags` is the taxon-to-bibliography link: every claim's
+      scientific name plus its full ancestor chain (genus -> family ->
+      order -> ...), walked via a new `sherborn/taxonomy/ancestry.py`
+      (a parent_term-chain index over all ranks in `venezuela_taxa.csv`,
+      unlike `TaxonGazetteer`'s genus/species-only index) — required
+      because a taxon page only surfaces references tagged with its own
+      exact term, confirmed against a real sample row from Marco's Zotero
+      library. Sourced from each document's already-generated `.bib` /
+      `_claims.csv` rather than re-running extraction or re-hitting the
+      network. Added `parse_bibtex_entry()` (brace-depth aware, not
+      comma-split) to `sherborn/bibliography/extractor.py` to read those
+      `.bib` fields back out, after a real Crossref-negotiated record
+      (`1137_Leavengood_2025.bib`) surfaced a citekey containing an
+      unescaped comma that broke a naive first-comma split. The batch
+      script dedupes by a deterministic DOI-derived Key, since the
+      `scarabaeidae`/`2677-Article_Text` duplicate-conversion pair noted
+      below would otherwise produce two identical bibliography rows.
+      Not yet run against a live arthropoda.net import to confirm the
+      Manual Tags -> taxon-page linkage actually works end-to-end.
+- [ ] Drupal taxonomy-term export (`sherborn/exporters/drupal_taxonomy.py`,
+      `scripts/export_drupal_taxonomy.py`) — new-taxon rows only
+      (`gazetteer_status == "new"`); exists in the working tree from an
+      earlier session but was never committed or written up here.
+- [x] Test coverage — `tests/test_ancestry.py` and
+      `tests/test_drupal_bibliography.py` (14 cases) are the first tests
+      in the repo; `pytest` had to be installed into `.venv` to run them
+      (it wasn't, despite being pinned in `requirements.txt`). Extractor
+      and gazetteer modules are still untested.
 
 ### First end-to-end run — findings (2026-07-19)
 
