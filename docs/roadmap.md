@@ -63,15 +63,47 @@ through this list on real data.
       below would otherwise produce two identical bibliography rows.
       Not yet run against a live arthropoda.net import to confirm the
       Manual Tags -> taxon-page linkage actually works end-to-end.
-- [ ] Drupal taxonomy-term export (`sherborn/exporters/drupal_taxonomy.py`,
+- [x] Drupal taxonomy-term export (`sherborn/exporters/drupal_taxonomy.py`,
       `scripts/export_drupal_taxonomy.py`) — new-taxon rows only
-      (`gazetteer_status == "new"`); exists in the working tree from an
-      earlier session but was never committed or written up here.
-- [x] Test coverage — `tests/test_ancestry.py` and
-      `tests/test_drupal_bibliography.py` (14 cases) are the first tests
-      in the repo; `pytest` had to be installed into `.venv` to run them
-      (it wasn't, despite being pinned in `requirements.txt`). Extractor
-      and gazetteer modules are still untested.
+      (`gazetteer_status == "new"`); existed in the working tree from an
+      earlier session (never committed or written up here) until fixed
+      and committed 2026-07-30. **Real bug found via Marco's manual
+      review of `drupal_import_trial.csv`:** `build_drupal_rows()` only
+      filtered on `gazetteer_status == "new"`, with no check at all for
+      whether the claim actually mentions Venezuela. `1137_Leavengood_2025`
+      (a South American Coreidae paper with new country records for
+      Peru/Paraguay/French Guiana, zero Venezuela content anywhere in the
+      text) was proposing `Acidomeria cincticornis`, `Vilga serrulata`,
+      and three bare tribe headings as new arthropoda.net taxonomy terms
+      purely because they weren't already in `venezuela_taxa.csv` --
+      confirmed by grepping the source markdown directly (no "Venezuela"
+      string anywhere in the document body, only inside one Literature
+      Cited entry for an unrelated paper). Fixed by requiring
+      `mentions_venezuela == "True"` alongside `gazetteer_status ==
+      "new"`. The same gap existed in `build_manual_tags()` (bibliography
+      exporter, above) -- fixed the same way, so a non-Venezuela document
+      now exports its bibliography row with zero Manual Tags rather than
+      tagging it with every extracted taxon regardless of relevance.
+      Net effect on the 9-document corpus: 153 new-taxon rows (down from
+      an unfiltered count that included non-Venezuela noise);
+      `1137_Leavengood_2025`'s bibliography row went from 18 tags to 0.
+- [x] Test coverage — `tests/test_ancestry.py`, `tests/test_drupal_bibliography.py`,
+      and `tests/test_drupal_taxonomy.py` (19 cases total) are the first
+      tests in the repo; `pytest` had to be installed into `.venv` to run
+      them (it wasn't, despite being pinned in `requirements.txt`).
+      Extractor and gazetteer modules are still untested.
+- **Separately noticed, not yet fixed:** `TaxonClaim.venezuela_reliability`
+      defaults to `"confirmed"` for every species claim regardless of
+      whether that claim mentions Venezuela at all (`current_reliability
+      = "confirmed"` in `sherborn/extractors/taxon.py`, intended only for
+      documents that use the tiered "certainly present"/"unconfirmed"/
+      "erroneous" convention). For `1137_Leavengood_2025`, every species
+      claim shows `venezuela_reliability=confirmed` alongside
+      `mentions_venezuela=False` -- self-contradictory if read in
+      isolation. Didn't cause the bug above (`mentions_venezuela` is
+      computed independently from the four venezuela evidence flags, not
+      from this field), but worth a dedicated look before trusting
+      `venezuela_reliability` as a signal on its own.
 
 ### First end-to-end run — findings (2026-07-19)
 
@@ -560,6 +592,43 @@ precedes the citation in the SAME row as that claim's own distribution text,
 since there's no separate forward-scanned section to find it in. Scoped as
 real feature work, not started this session -- deferred pending Marco's
 priority call.
+
+### Found, not fixed -- species mentioned only in narrative prose, no heading of their own (2026-07-30)
+
+Marco flagged that `Belostoma_zecai_claims.csv` was missing two species
+genuinely occurring in Venezuela: *Belostoma fittkaui* and *B. sayagoi*,
+noted in the Discussion/Introduction as "distributed only in the Amazon
+region of Brazil, Colombia and Venezuela" and "collected from Amazonian
+streams or rivers in Brazil, Colombia, and Venezuela." Confirmed directly
+against `data/md/Belostoma_zecai_docling.md` -- neither species has its
+own heading anywhere in this document (their own descriptions are in a
+separate 2021 paper; this one only compares against them), so
+`TaxonExtractor.extract()` never produces a claim for either one at all --
+not in `_claims.csv`, `_venezuela_claims.csv`, `.bib` keywords, or either
+Drupal export. This is a different failure mode than the `mentions_venezuela`
+filter bug fixed the same day (above): that bug hid claims that already
+existed; this one is a claim that's never created in the first place,
+since the extractor only ever matches species names anchored at the start
+of a Heading/Paragraph node (a name occupying the whole line), not a name
+mentioned as a substring inside a longer narrative sentence.
+
+(For contrast, *Belostoma amazonum* in the same document -- which does
+have its own heading -- was extracted correctly with `mentions_venezuela=
+True`; it's absent from the new-taxon-proposal file only because
+`gazetteer_status=known`, i.e. it's already a term on arthropoda.net. That
+part is working as designed, not a bug.)
+
+Scoped as real feature work, not started: would need scanning
+paragraph/discussion-level text for known taxon-name substrings near a
+geographic mention, which is a different extraction strategy than the
+current heading-anchored one, plus a real attribution-risk question (a
+sentence naming multiple species and multiple countries together, e.g.
+"Brazil, Colombia, and Venezuela" for two species in one clause, needs a
+policy on whether/how to attribute the country list to each name rather
+than assuming all-to-all) -- exactly the kind of misattribution the
+Antiteuchus block-scan bugs earlier this project already burned time on.
+Deferred pending Marco's priority call; do not attempt without re-diffing
+the full corpus afterward per established practice.
 
 ## Phase 2 — Additional document sources
 

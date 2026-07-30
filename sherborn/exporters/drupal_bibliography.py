@@ -98,11 +98,25 @@ def build_manual_tags(
 ) -> list[str]:
     """
     Build the Manual Tags list for one document's bibliography row: every
-    taxon name the pipeline extracted, widened with each name's full
-    ancestor chain (genus -> family -> order -> ...) from
-    venezuela_taxa.csv. Needed because arthropoda.net's taxon pages only
-    surface references tagged with their own exact term -- a species-only
-    tag would make the reference invisible on its family or order page.
+    Venezuela-relevant taxon name the pipeline extracted, widened with
+    each name's full ancestor chain (genus -> family -> order -> ...)
+    from venezuela_taxa.csv. Needed because arthropoda.net's taxon pages
+    only surface references tagged with their own exact term -- a
+    species-only tag would make the reference invisible on its family or
+    order page.
+
+    Only claims with mentions_venezuela == "True" contribute tags. A
+    document can extract plenty of real taxonomic content that has
+    nothing to do with Venezuela (e.g. a South American Coreidae paper
+    reporting new country records for Peru/Paraguay/French Guiana only)
+    -- tagging those species anyway would either silently fail to link
+    (if arthropoda.net's tag field doesn't auto-create terms) or create
+    unwanted non-Venezuela taxonomy terms as a side effect of importing
+    bibliography (if it does), defeating the same mentions_venezuela
+    scoping build_drupal_rows() applies to new-term proposals. A document
+    with no Venezuela-relevant claims at all ends up with an empty tag
+    list -- the bibliography row itself is still exported, just with no
+    taxon-page linkage.
 
     A name absent from venezuela_taxa.csv (a genuinely new taxon) simply
     contributes no ancestors -- it's still included as its own literal
@@ -110,6 +124,9 @@ def build_manual_tags(
     """
     tags: set[str] = set()
     for row in claim_rows:
+        if (row.get("mentions_venezuela") or "").strip().lower() != "true":
+            continue
+
         scientific_name = (row.get("scientific_name") or "").strip()
         if scientific_name:
             tags.add(scientific_name)

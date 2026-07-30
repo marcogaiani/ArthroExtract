@@ -117,7 +117,13 @@ def test_build_manual_tags_expands_known_species_to_ancestors(tmp_path):
         ],
     )
     ancestry = TaxonAncestry(csv_path)
-    claim_rows = [{"scientific_name": "Tithrone laeta", "parent_name": "Tithrone"}]
+    claim_rows = [
+        {
+            "scientific_name": "Tithrone laeta",
+            "parent_name": "Tithrone",
+            "mentions_venezuela": "True",
+        }
+    ]
 
     tags = build_manual_tags(claim_rows, ancestry)
 
@@ -138,7 +144,13 @@ def test_build_manual_tags_expands_new_species_via_known_genus(tmp_path):
         ],
     )
     ancestry = TaxonAncestry(csv_path)
-    claim_rows = [{"scientific_name": "Tithrone brandnewi", "parent_name": "Tithrone"}]
+    claim_rows = [
+        {
+            "scientific_name": "Tithrone brandnewi",
+            "parent_name": "Tithrone",
+            "mentions_venezuela": "True",
+        }
+    ]
 
     tags = build_manual_tags(claim_rows, ancestry)
 
@@ -150,11 +162,39 @@ def test_build_manual_tags_dedupes_and_sorts_case_insensitively(tmp_path):
     _write_taxa_csv(csv_path, [])
     ancestry = TaxonAncestry(csv_path)
     claim_rows = [
-        {"scientific_name": "beta", "parent_name": ""},
-        {"scientific_name": "Alpha", "parent_name": ""},
-        {"scientific_name": "beta", "parent_name": ""},
+        {"scientific_name": "beta", "parent_name": "", "mentions_venezuela": "True"},
+        {"scientific_name": "Alpha", "parent_name": "", "mentions_venezuela": "True"},
+        {"scientific_name": "beta", "parent_name": "", "mentions_venezuela": "True"},
     ]
 
     tags = build_manual_tags(claim_rows, ancestry)
 
     assert tags == ["Alpha", "beta"]
+
+
+def test_build_manual_tags_excludes_non_venezuela_claims(tmp_path):
+    # Real bug: a document can extract genuine taxonomic content that has
+    # nothing to do with Venezuela at all (e.g. a South American Coreidae
+    # paper with new country records for Peru/Paraguay/French Guiana
+    # only). Those claims must not contribute tags, or the bibliography
+    # entry ends up linked to taxon pages the paper never actually
+    # discusses in a Venezuela context.
+    csv_path = tmp_path / "taxa.csv"
+    _write_taxa_csv(csv_path, [])
+    ancestry = TaxonAncestry(csv_path)
+    claim_rows = [
+        {
+            "scientific_name": "Acidomeria cincticornis",
+            "parent_name": "Acidomeria",
+            "mentions_venezuela": "False",
+        },
+        {
+            "scientific_name": "Vilga serrulata",
+            "parent_name": "Vilga",
+            "mentions_venezuela": "False",
+        },
+    ]
+
+    tags = build_manual_tags(claim_rows, ancestry)
+
+    assert tags == []
