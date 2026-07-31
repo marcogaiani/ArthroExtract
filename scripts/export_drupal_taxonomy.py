@@ -5,10 +5,13 @@ import sys
 from pathlib import Path
 
 from sherborn.exporters.drupal_taxonomy import DRUPAL_FIELDNAMES, build_drupal_rows
+from sherborn.taxonomy.ancestry import TaxonAncestry
 
 CURATOR = "Gaiani, Marco A."
 
-DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent.parent / "data" / "output"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_OUTPUT_DIR = REPO_ROOT / "data" / "output"
+DEFAULT_TAXON_CSV = REPO_ROOT / "data" / "taxonomy" / "venezuela_taxa.csv"
 
 
 def _default_claim_paths() -> list[Path]:
@@ -46,7 +49,8 @@ def main() -> None:
             claim_rows.extend(csv.DictReader(f))
     print(f"Read {len(claim_rows)} claims from {len(claim_paths)} file(s)")
 
-    drupal_rows = build_drupal_rows(claim_rows, curator=CURATOR)
+    ancestry = TaxonAncestry(DEFAULT_TAXON_CSV)
+    drupal_rows = build_drupal_rows(claim_rows, curator=CURATOR, ancestry=ancestry)
 
     with output_path.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=DRUPAL_FIELDNAMES)

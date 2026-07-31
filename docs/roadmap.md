@@ -87,8 +87,35 @@ through this list on real data.
       Net effect on the 9-document corpus: 153 new-taxon rows (down from
       an unfiltered count that included non-Venezuela noise);
       `1137_Leavengood_2025`'s bibliography row went from 18 tags to 0.
+- [x] Ancestor backfill for `build_drupal_rows()` (2026-07-31) — a
+      minimum-viable Drupal import needs every new taxon's `parent_term`
+      to resolve to *something*, but a qualifying species' own genus
+      claim row was routinely dropped: the genus heading itself almost
+      never carries Venezuela locality text, so it failed the
+      `mentions_venezuela` filter on its own even though a species under
+      it passed. `build_drupal_rows()` now takes a `TaxonAncestry`
+      (already built for the bibliography exporter, see above) and, for
+      each qualifying claim, checks whether its `parent_name` already
+      exists in `venezuela_taxa.csv`; if not, it pulls in that parent's
+      own claim row (inherited, regardless of that row's own
+      `mentions_venezuela`/`gazetteer_status`), recursing as many ranks
+      as the claims data supports (genus -> tribe -> family -> ...,
+      cycle-guarded). If a `parent_name` has neither an existing
+      arthropoda.net term nor a claim row to pull in, it's reported to
+      stderr instead of silently exporting a species whose parent won't
+      resolve on import. Net effect on the 10-document corpus: 153 -> 181
+      new-taxon rows (28 previously-missing genera pulled in); 4 residual
+      cases (e.g. `Australambrysus`, `Carvalhoiella`) are new-to-site
+      genera with no genus-level claim row anywhere in the corpus at all
+      (the extractor never emitted one) -- those still need a manual
+      family/order lookup (source paper or an external backbone like
+      GBIF/Catalogue of Life) before import, since no rule-based
+      extractor currently produces family/order claims. `TaxonAncestry`
+      gained a `known()` method (presence check independent of
+      `ancestors_of()`, which returns nothing for a root taxon with no
+      recorded parent).
 - [x] Test coverage — `tests/test_ancestry.py`, `tests/test_drupal_bibliography.py`,
-      and `tests/test_drupal_taxonomy.py` (19 cases total) are the first
+      and `tests/test_drupal_taxonomy.py` (24 cases total) are the first
       tests in the repo; `pytest` had to be installed into `.venv` to run
       them (it wasn't, despite being pinned in `requirements.txt`).
       Extractor and gazetteer modules are still untested.

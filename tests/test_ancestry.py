@@ -59,6 +59,23 @@ def test_lookup_is_case_insensitive(tmp_path):
     assert ancestry.ancestors_of("tithrone") == ["Acanthopidae"]
 
 
+def test_known_reports_presence_regardless_of_parent(tmp_path):
+    csv_path = tmp_path / "taxa.csv"
+    _write_taxa_csv(
+        csv_path,
+        [
+            ("Mantodea", "Order", ""),  # root -- present, but no parent
+            ("Acanthopidae", "Family", "Mantodea"),
+        ],
+    )
+    ancestry = TaxonAncestry(csv_path)
+
+    assert ancestry.known("Mantodea") is True
+    assert ancestry.known("acanthopidae") is True  # case-insensitive
+    assert ancestry.known("Nonexistens") is False
+    assert ancestry.known("") is False
+
+
 def test_homonym_unions_all_recorded_parents(tmp_path):
     # Same genus name recorded under two unrelated families -- a real
     # homonym, not a data error. Both ancestries should surface.

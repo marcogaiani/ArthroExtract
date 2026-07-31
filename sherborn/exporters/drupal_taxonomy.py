@@ -4,6 +4,8 @@ import sys
 from typing import Iterable
 from uuid import uuid4
 
+from sherborn.taxonomy.ancestry import TaxonAncestry
+
 DRUPAL_FIELDNAMES = [
     "position",
     "term_guid",
@@ -46,7 +48,9 @@ def _author_field(authorship: str, year: str) -> str:
     return authorship or year
 
 
-def build_drupal_rows(claim_rows: Iterable[dict], curator: str) -> list[dict]:
+def build_drupal_rows(
+    claim_rows: Iterable[dict], curator: str, ancestry: TaxonAncestry
+) -> list[dict]:
     """
     Build rows for a Drupal taxonomy-term import CSV (arthropoda.net) from
     claim dicts shaped like scripts/export_taxon_claims.py's FIELDNAMES.
@@ -64,29 +68,46 @@ def build_drupal_rows(claim_rows: Iterable[dict], curator: str) -> list[dict]:
     Synonym-status claims (taxonomic_status == "synonym") ARE included,
     exported with nomenclatorial_status="Synonym" rather than "Accepted".
 
+    Ancestor backfill: a qualifying claim's parent_term must resolve to
+    *something* on import -- either an existing arthropoda.net term
+    (checked via `ancestry`) or another row in this same batch. A species
+    can qualify (new + Venezuela) while its own genus claim doesn't (the
+    genus row itself often has mentions_venezuela=False even though a
+    species under it is Venezuela-relevant) -- if that genus is also
+    absent from arthropoda.net, it's pulled in here too, inherited from
+    the species that needs it, climbing as many levels as the claims data
+    supports (genus -> tribe -> family -> ...). If a parent_name has
+    neither an existing arthropoda.net term nor a claim row to pull in,
+    the chain is broken -- reported to stderr rather than silently
+    importing a species whose parent_term will fail to resolve.
+
     Deduplicates by (scientific_name lowercased, rank) since the same new
     name can be extracted from more than one document -- first occurrence
     wins. A later occurrence with different authorship or parent_name is
     a real data conflict, not just a duplicate, so it's reported to
     stderr rather than silently dropped.
     """
-    picked: dict[tuple[str, str], dict] = {}
+    all_rows = list(claim_rows)
+    by_name: dict[str, dict] = {}
+    for row in all_rows:
+        name = (row.get("scientific_name") or "").strip().lower()
+        if name and name not in by_name:
+            by_name[name] = row
 
-    for row in claim_rows:
-        if row.get("gazetteer_status") != "new":
-            continue
-        if (row.get("mentions_venezuela") or "").strip().lower() != "true":
-            continue
+    picked: dict[tuple[str, str], dict] = {}
+    unresolved: set[tuple[str, str]] = set()
+
+    def _try_include(row: dict) -> bool:
         scientific_name = (row.get("scientific_name") or "").strip()
         rank = (row.get("rank") or "").strip().lower()
         if not scientific_name or not rank:
-            continue
+            return False
 
         key = (scientific_name.lower(), rank)
         existing = picked.get(key)
         if existing is None:
             picked[key] = row
-            continue
+            return True
 
         if (existing.get("authorship"), existing.get("parent_name")) != (
             row.get("authorship"),
@@ -100,6 +121,43 @@ def build_drupal_rows(claim_rows: Iterable[dict], curator: str) -> list[dict]:
                 f"parent={row.get('parent_name')!r}",
                 file=sys.stderr,
             )
+        return False
+
+    def _include_with_ancestors(row: dict, _chain: frozenset[str] = frozenset()) -> None:
+        scientific_name = (row.get("scientific_name") or "").strip()
+        # Guards against a cyclic parent_name chain in corrupt/adversarial
+        # claims data -- same defensive concern TaxonAncestry itself tests
+        # for over parent_term chains.
+        if scientific_name.lower() in _chain:
+            return
+        if not _try_include(row):
+            return
+
+        parent_name = (row.get("parent_name") or "").strip()
+        if not parent_name or ancestry.known(parent_name):
+            return  # no parent, or Drupal already has this ancestor
+
+        parent_row = by_name.get(parent_name.lower())
+        if parent_row is None:
+            unresolved.add((parent_name, scientific_name))
+            return
+        _include_with_ancestors(parent_row, _chain | {scientific_name.lower()})
+
+    for row in all_rows:
+        if row.get("gazetteer_status") != "new":
+            continue
+        if (row.get("mentions_venezuela") or "").strip().lower() != "true":
+            continue
+        _include_with_ancestors(row)
+
+    for parent_name, child_name in sorted(unresolved):
+        print(
+            f"warning: {child_name!r}'s parent {parent_name!r} is new to "
+            "arthropoda.net but has no claim data of its own (no "
+            "family/order extracted) -- resolve its ancestor chain "
+            "manually before import",
+            file=sys.stderr,
+        )
 
     ordered = sorted(
         picked.values(),

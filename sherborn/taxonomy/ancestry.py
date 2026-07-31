@@ -34,6 +34,15 @@ class TaxonAncestry:
                 if parent:
                     bucket.add(parent)
 
+    def known(self, term_name: str) -> bool:
+        """
+        True if `term_name` is itself already a term in the loaded CSV
+        (regardless of whether it has a recorded parent) -- lets a caller
+        tell an already-catalogued ancestor apart from one that would
+        need its own new Drupal term created.
+        """
+        return bool(term_name) and term_name.lower() in self._parents_by_name
+
     def ancestors_of(self, term_name: str) -> list[str]:
         """
         Every ancestor of `term_name` (not including itself), climbing
