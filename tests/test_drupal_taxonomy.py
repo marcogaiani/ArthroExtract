@@ -22,12 +22,17 @@ def _row(**overrides) -> dict:
     return base
 
 
-def _ancestry(tmp_path: Path, rows: list[tuple[str, str, str]] = []) -> TaxonAncestry:
+def _ancestry(tmp_path: Path, rows: list[tuple] = []) -> TaxonAncestry:
+    # Each row is (term_name, rank, parent_term) or, for guid_parent
+    # tests, (term_name, rank, parent_term, guid).
     csv_path = tmp_path / "taxa.csv"
     with csv_path.open("w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["term_name", "rank_", "parent_term"])
-        writer.writerows(rows)
+        writer.writerow(["guid", "term_name", "rank_", "parent_term"])
+        for row in rows:
+            term_name, rank, parent_term = row[0], row[1], row[2]
+            guid = row[3] if len(row) > 3 else ""
+            writer.writerow([guid, term_name, rank, parent_term])
     return TaxonAncestry(csv_path)
 
 
@@ -73,14 +78,17 @@ def test_synonym_claim_included_with_synonym_status(tmp_path):
 
 def test_genus_already_in_backbone_is_not_duplicated(tmp_path):
     # The common case: a new species of an already-catalogued genus. The
-    # genus doesn't need its own row -- Drupal's importer resolves
-    # parent_term against the existing term by name.
-    ancestry = _ancestry(tmp_path, [("Genusa", "Genus", "")])
+    # genus doesn't need its own row, but guid_parent must still resolve
+    # -- the site's Views filter reads that GUID out of the URL, so a
+    # name-only parent_term isn't enough to link to the existing term.
+    ancestry = _ancestry(tmp_path, [("Genusa", "Genus", "", "guid-genusa")])
 
     rows = build_drupal_rows([_row()], curator="Curator", ancestry=ancestry)
 
     assert len(rows) == 1
     assert rows[0]["term_name"] == "Genusa speciesa"
+    assert rows[0]["parent_term"] == "Genusa"
+    assert rows[0]["guid_parent"] == "guid-genusa"
 
 
 def test_new_genus_is_pulled_in_even_without_its_own_venezuela_mention(tmp_path):
@@ -107,8 +115,12 @@ def test_new_genus_is_pulled_in_even_without_its_own_venezuela_mention(tmp_path)
     genus_out = next(r for r in rows if r["term_name"] == "Genusa")
     assert genus_out["rank_"] == "Genus"
     # Parent-before-child, required for a sequential Drupal import.
-    species_position = next(r for r in rows if r["term_name"] == "Genusa speciesa")["position"]
-    assert genus_out["position"] < species_position
+    species_out = next(r for r in rows if r["term_name"] == "Genusa speciesa")
+    assert genus_out["position"] < species_out["position"]
+    # The genus is new too, so its own term_guid (not an existing
+    # arthropoda.net GUID) is what the species' guid_parent must carry.
+    assert species_out["guid_parent"] == genus_out["term_guid"]
+    assert genus_out["guid_parent"] == ""  # no parent of its own
 
 
 def test_climbs_multiple_new_ranks(tmp_path):
@@ -141,6 +153,26 @@ def test_unresolvable_ancestor_warns_but_does_not_crash(tmp_path, capsys):
     rows = build_drupal_rows([_row()], curator="Curator", ancestry=_ancestry(tmp_path))
 
     assert len(rows) == 1
+    assert rows[0]["guid_parent"] == ""
     err = capsys.readouterr().err
     assert "Genusa" in err
     assert "no claim data of its own" in err
+    # Already covered by the "no claim data" warning above -- a second,
+    # near-duplicate "guid_parent left blank" warning would just be noise.
+    assert "guid_parent left blank" not in err
+
+
+def test_known_ancestor_without_guid_warns_separately(tmp_path, capsys):
+    # Genus already exists in venezuela_taxa.csv (so no new row is
+    # needed) but its guid cell is blank -- a data-quality issue in the
+    # reference CSV, distinct from an unresolvable ancestor chain, so it
+    # gets its own warning rather than being silently swallowed.
+    ancestry = _ancestry(tmp_path, [("Genusa", "Genus", "")])  # no guid
+
+    rows = build_drupal_rows([_row()], curator="Curator", ancestry=ancestry)
+
+    assert len(rows) == 1
+    assert rows[0]["guid_parent"] == ""
+    err = capsys.readouterr().err
+    assert "Genusa" in err
+    assert "guid_parent left blank" in err

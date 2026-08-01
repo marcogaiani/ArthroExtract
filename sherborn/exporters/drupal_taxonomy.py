@@ -11,6 +11,7 @@ DRUPAL_FIELDNAMES = [
     "term_guid",
     "term_name",
     "parent_term",
+    "guid_parent",
     "author",
     "rank_",
     "nomenclatorial_status",
@@ -80,6 +81,15 @@ def build_drupal_rows(
     neither an existing arthropoda.net term nor a claim row to pull in,
     the chain is broken -- reported to stderr rather than silently
     importing a species whose parent_term will fail to resolve.
+
+    guid_parent: arthropoda.net's taxon-page Views filter reads the
+    parent's GUID straight out of the URL, so parent_term (a name) isn't
+    enough on its own -- every row also gets guid_parent, resolved either
+    from `ancestry` (an already-existing arthropoda.net term) or from the
+    term_guid freshly generated for that parent's own row earlier in this
+    same batch (rows are emitted parent-before-child, so the lookup is
+    always populated by the time a child needs it). Left blank, with a
+    warning to stderr, if neither source has it.
 
     Deduplicates by (scientific_name lowercased, rank) since the same new
     name can be extracted from more than one document -- first occurrence
@@ -168,14 +178,30 @@ def build_drupal_rows(
     )
 
     out_rows = []
+    guid_by_name: dict[str, str] = {}
+    missing_guid: set[tuple[str, str]] = set()
     for position, row in enumerate(ordered, start=1):
         rank = (row.get("rank") or "").strip().lower()
+        term_name = (row.get("scientific_name") or "").strip()
+        parent_name = (row.get("parent_name") or "").strip()
+        term_guid = str(uuid4())
+        guid_by_name[term_name.lower()] = term_guid
+
+        guid_parent = ""
+        if parent_name:
+            guid_parent = guid_by_name.get(parent_name.lower()) or ancestry.guid_of(
+                parent_name
+            ) or ""
+            if not guid_parent and (parent_name, term_name) not in unresolved:
+                missing_guid.add((parent_name, term_name))
+
         out_rows.append(
             {
                 "position": position,
-                "term_guid": str(uuid4()),
-                "term_name": (row.get("scientific_name") or "").strip(),
-                "parent_term": (row.get("parent_name") or "").strip(),
+                "term_guid": term_guid,
+                "term_name": term_name,
+                "parent_term": parent_name,
+                "guid_parent": guid_parent,
                 "author": _author_field(
                     row.get("authorship", ""), row.get("year_authorship", "")
                 ),
@@ -186,4 +212,13 @@ def build_drupal_rows(
                 "curators": curator,
             }
         )
+
+    for parent_name, child_name in sorted(missing_guid):
+        print(
+            f"warning: {child_name!r}'s parent {parent_name!r} is in "
+            "venezuela_taxa.csv without a usable GUID (blank cell or "
+            "homonym) -- guid_parent left blank, fix manually before import",
+            file=sys.stderr,
+        )
+
     return out_rows

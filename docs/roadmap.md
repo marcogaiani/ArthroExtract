@@ -114,6 +114,25 @@ through this list on real data.
       gained a `known()` method (presence check independent of
       `ancestors_of()`, which returns nothing for a root taxon with no
       recorded parent).
+- [x] `guid_parent` column added to the Drupal taxonomy export (2026-08-01)
+      — **found by Marco via a real test import into arthropoda.net:**
+      `parent_term` (a name) isn't enough on its own; the site's
+      taxon-page Views filter reads the parent's GUID straight out of the
+      URL, so a missing `guid_parent` breaks that filtering even though
+      the term itself imports fine. Every row now gets one, resolved
+      either from `TaxonAncestry.guid_of()` (new method, reads the `guid`
+      column already in `venezuela_taxa.csv`, for an already-existing
+      ancestor) or from the `term_guid` freshly generated for that
+      ancestor's own row earlier in the same batch (rows are emitted
+      parent-before-child, so this is always populated by the time a
+      child needs it). A parent present in `venezuela_taxa.csv` with a
+      blank guid cell, or a homonym with more than one distinct GUID on
+      record, resolves to nothing and is reported to stderr separately
+      from the existing "no claim data of its own" warning, since it's a
+      different failure mode (bad reference data vs. a genuinely
+      unresolvable chain). Verified against the real 10-document corpus:
+      all 181 rows got a correct `guid_parent` except the same 4 already
+      known to be unresolvable.
 - [x] Test coverage — `tests/test_ancestry.py`, `tests/test_drupal_bibliography.py`,
       and `tests/test_drupal_taxonomy.py` (24 cases total) are the first
       tests in the repo; `pytest` had to be installed into `.venv` to run
