@@ -119,6 +119,94 @@ def _suprageneric_rank(name: str) -> str:
             return rank
     return "genus"
 
+
+# Bare suprageneric heading with no author/year at all -- e.g. plain
+# section dividers like "## Naucoridae" / "## Ambrysinae", as opposed to
+# _BARE_SUPRASPECIFIC_RE's "Name Author, Year" shape. Safe to accept with
+# nothing else on the line because real ICZN family-group suffixes
+# (-idae/-inae/-ini/-oidea) are reserved for family-group names and never
+# collide with a genus, species epithet, or ordinary section-heading
+# word -- restricting to is_heading plus requiring _suprageneric_rank()
+# to actually resolve (not fall through to the "genus" default) keeps
+# this from firing on an unrelated bare capitalized heading.
+#
+# Real gap found via Marco's arthropoda.net test import: a genus whose
+# ONLY appearance in a document is embedded in a species heading (no
+# separate "Genus X Author, Year" banner of its own -- e.g.
+# "## Australambrysus aguaro Sites, 2023" under "## Naucoridae" / "##
+# Ambrysinae" in Canejoetal2026AnewspeciesofTenagobia_docling.md) had no
+# ancestor data captured at all, so its species were exported with a
+# parent_term that resolves nowhere on the real site -- imported as
+# orphans at the classification tree's root instead of under their real
+# family/subfamily.
+_BARE_SUPRAGENERIC_NO_AUTHOR_RE = re.compile(r"^(?P<name>[A-Z][a-zëïöäüÀ-ÿ']{2,})$")
+
+# Some catalogue-style titles state the paper's whole taxonomic scope
+# once, parenthetically -- "The dung beetles of Venezuela (Coleoptera:
+# Scarabaeidae: Scarabaeinae): catalogue..." -- with no corresponding
+# in-body heading anywhere (unlike documents that use "## Family" / "##
+# Subfamily" section dividers). Order is captured but never used --
+# there's no suffix convention for order names safe enough to validate
+# the way family/subfamily positions are below.
+_TITLE_SUPRAGENERIC_RE = re.compile(
+    r"\((?P<order>[A-Z][a-zëïöäüÀ-ÿ]+)"
+    r"(?:\s*:\s*(?P<family>[A-Z][a-zëïöäüÀ-ÿ]+))?"
+    r"(?:\s*:\s*(?P<subfamily>[A-Z][a-zëïöäüÀ-ÿ]+))?\)"
+)
+
+_SUPRAGENERIC_RANK_ORDER = ("superfamily", "family", "subfamily", "tribe")
+
+
+def _suprageneric_from_title(title: str) -> dict[str, str]:
+    """
+    Seeds current_suprageneric (see TaxonExtractor.extract) from a title's
+    parenthetical taxonomic scope -- the only ancestor signal available
+    at all for a document like scarabaeidae_docling.md, which never
+    repeats "Scarabaeidae"/"Scarabaeinae" as an in-body heading. Family
+    and subfamily positions are only trusted when their own ICZN suffix
+    actually matches the claimed rank, since the parenthetical convention
+    isn't universal and a wrong guess would be worse than no ancestor.
+    """
+    match = _TITLE_SUPRAGENERIC_RE.search(title)
+    if not match:
+        return {}
+    seed: dict[str, str] = {}
+    family = match.group("family")
+    if family and _suprageneric_rank(family) == "family":
+        seed["family"] = family
+    subfamily = match.group("subfamily")
+    if subfamily and _suprageneric_rank(subfamily) == "subfamily":
+        seed["subfamily"] = subfamily
+    return seed
+
+
+def _reset_finer_ranks(current: dict[str, str], rank: str) -> None:
+    """A new heading at `rank` invalidates any narrower rank already
+    tracked (e.g. a new Family heading means a previously tracked
+    Subfamily/Tribe no longer applies), but leaves coarser ranks alone."""
+    idx = _SUPRAGENERIC_RANK_ORDER.index(rank)
+    for finer in _SUPRAGENERIC_RANK_ORDER[idx + 1 :]:
+        current.pop(finer, None)
+
+
+def _coarser_parent(current: dict[str, str], rank: str) -> str | None:
+    """The nearest already-tracked rank coarser than `rank` -- e.g. a new
+    Subfamily heading's own parent is the current Family, if tracked."""
+    idx = _SUPRAGENERIC_RANK_ORDER.index(rank)
+    for coarser in reversed(_SUPRAGENERIC_RANK_ORDER[:idx]):
+        if coarser in current:
+            return current[coarser]
+    return None
+
+
+def _narrowest_parent(current: dict[str, str]) -> str | None:
+    """The most specific currently-tracked suprageneric rank -- what a
+    genus first encountered right now should be parented to."""
+    for rank in reversed(_SUPRAGENERIC_RANK_ORDER):
+        if rank in current:
+            return current[rank]
+    return None
+
 # "Agamopus lampros Bates, 1887"
 # "Ateuchus aeneomicans (Harold, 1868)"
 # "Ateuchus calcaratus"                      <- name only (incomplete)
@@ -510,6 +598,18 @@ class TaxonHeadingClassifier:
                     year=int(bare_match.group("year")),
                 )
 
+            no_author_match = _BARE_SUPRAGENERIC_NO_AUTHOR_RE.match(normalized)
+            if no_author_match:
+                name = no_author_match.group("name")
+                rank = _suprageneric_rank(name)
+                if rank != "genus":  # only accept a real ICZN family-group suffix
+                    return ClassifiedName(
+                        kind=TaxonNameKind.GENUS,
+                        text=text,
+                        rank=rank,
+                        genus=name,
+                    )
+
         if _AUTHOR_FRAGMENT_RE.match(normalized):
             # Author/year with no attached name -- other half of a species
             # heading split by a page-break artifact.
@@ -616,6 +716,7 @@ class TaxonExtractor:
         self._document_roles = classify_document_roles(document_title or "")
         self._document_authors = document_authors or []
         self._document_year = document_year
+        self._title_suprageneric_seed = _suprageneric_from_title(document_title or "")
 
     def extract(self, document: Document) -> list[TaxonClaim]:
         # Pass 1: classify every Heading/Paragraph/BulletList node up front,
@@ -641,6 +742,35 @@ class TaxonExtractor:
 
         claims: list[TaxonClaim] = []
         current_genus: str | None = None
+        # Family-group ancestor context, tracked as the walk encounters
+        # bare suprageneric headings ("## Naucoridae" / "## Ambrysinae")
+        # -- see _reset_finer_ranks/_coarser_parent/_narrowest_parent.
+        # Seeded from the title for documents that state their scope only
+        # once, parenthetically, with no in-body heading to hook onto.
+        current_suprageneric: dict[str, str] = {}
+        for rank in _SUPRAGENERIC_RANK_ORDER:
+            name = self._title_suprageneric_seed.get(rank)
+            if name is None:
+                continue
+            claims.append(
+                _build_implicit_ancestor_claim(
+                    name,
+                    rank=rank,
+                    parent_name=_coarser_parent(current_suprageneric, rank),
+                    document=document,
+                    node_id=document.id,
+                    evidence_text=(
+                        f"(inferred from the document title's parenthetical "
+                        f"taxonomic scope: {name!r})"
+                    ),
+                    gazetteer=self._gazetteer,
+                )
+            )
+            current_suprageneric[rank] = name
+        # Genus names that already have their own claim -- either an
+        # explicit heading of their own, or a synthesized one (see below)
+        # -- so a genus is never synthesized twice.
+        seen_genus_names: set[str] = set()
         # Scientific name of the most recent Heading-level species account
         # while still inside its synonymy block (before its first
         # recognized content section) -- any bare name found on a
@@ -678,6 +808,7 @@ class TaxonExtractor:
             # some species' parent genus.
             if result.kind is TaxonNameKind.GENUS and result.rank == "genus":
                 current_genus = result.genus
+                seen_genus_names.add(result.genus.lower())
 
             scientific_name = _build_scientific_name(result)
 
@@ -705,7 +836,17 @@ class TaxonExtractor:
             )
 
             if result.kind is TaxonNameKind.GENUS:
-                parent_name = None
+                if result.rank == "genus":
+                    parent_name = _narrowest_parent(current_suprageneric)
+                else:
+                    # A suprageneric heading's own parent is the nearest
+                    # coarser rank already tracked (e.g. Ambrysinae's
+                    # parent is Naucoridae, if a Family heading came
+                    # first) -- computed BEFORE this heading updates the
+                    # tracker below, so it never parents to itself.
+                    parent_name = _coarser_parent(current_suprageneric, result.rank)
+                    current_suprageneric[result.rank] = result.genus
+                    _reset_finer_ranks(current_suprageneric, result.rank)
             elif is_synonym:
                 # Listed within another species' synonymy block -- its
                 # parent is that species' currently accepted name, not a
@@ -725,6 +866,31 @@ class TaxonExtractor:
                 # for the (currently unobserved) case where a claim has no
                 # genus of its own.
                 parent_name = result.genus or current_genus
+
+                # A genus whose ONLY appearance anywhere in the document
+                # is embedded in a species heading (no standalone "Genus
+                # X Author, Year" banner of its own -- the Naucoridae/
+                # Ambrysinae paper's convention) never goes through the
+                # GENUS branch above, so it needs its own claim
+                # synthesized here, or it has no ancestor data at all on
+                # export -- see _BARE_SUPRAGENERIC_NO_AUTHOR_RE's comment.
+                if result.genus and result.genus.lower() not in seen_genus_names:
+                    claims.append(
+                        _build_implicit_ancestor_claim(
+                            result.genus,
+                            rank="genus",
+                            parent_name=_narrowest_parent(current_suprageneric),
+                            document=document,
+                            node_id=node.id,
+                            evidence_text=(
+                                f"(inferred: {result.genus!r} has no standalone "
+                                "heading of its own in this document, only "
+                                "appears embedded in a species heading)"
+                            ),
+                            gazetteer=self._gazetteer,
+                        )
+                    )
+                    seen_genus_names.add(result.genus.lower())
 
             claim = TaxonClaim(
                 scientific_name=scientific_name,
@@ -865,6 +1031,47 @@ class TaxonExtractor:
             claims.append(claim)
 
         return claims
+
+
+def _build_implicit_ancestor_claim(
+    name: str,
+    *,
+    rank: str,
+    parent_name: str | None,
+    document: Document,
+    node_id,
+    evidence_text: str,
+    gazetteer: TaxonGazetteer | None,
+) -> TaxonClaim:
+    """
+    A claim for an ancestor the document never states as its own explicit
+    "Name Author, Year" heading -- either a genus only ever seen embedded
+    in a species heading, or a family/subfamily read off the document
+    title rather than an in-body heading. Authorship/year are left unset
+    since the document never gives them standalone; that's a real gap for
+    manual review, hence the lower confidence rather than the 1.0 given
+    to an actual heading match.
+    """
+    claim = TaxonClaim(
+        scientific_name=name,
+        rank=rank,
+        parent_name=parent_name,
+        confidence=0.5,
+        extractor="TaxonExtractor.implicit_ancestor",
+    )
+    claim.evidence.append(
+        Evidence(document_id=document.id, node_id=node_id, text=evidence_text)
+    )
+    if gazetteer is not None:
+        lookup = gazetteer.lookup(name, rank)
+        claim.gazetteer_status = lookup.status.name.lower()
+        if lookup.matched_records:
+            claim.gazetteer_match = ", ".join(
+                sorted({r.term_name for r in lookup.matched_records})
+            )
+        if lookup.score is not None:
+            claim.gazetteer_score = lookup.score
+    return claim
 
 
 def _is_section_boundary(node: object, result: ClassifiedName | None, text: str) -> bool:

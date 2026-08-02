@@ -133,6 +133,78 @@ through this list on real data.
       unresolvable chain). Verified against the real 10-document corpus:
       all 181 rows got a correct `guid_parent` except the same 4 already
       known to be unresolvable.
+- [x] Extractor now captures Family/Subfamily/Tribe ancestor context for
+      genus claims (2026-08-01) — **found by Marco via the real
+      arthropoda.net test import:** the 4 unresolvable genera above
+      (`Australambrysus`, `Carvalhoiella`, `Isocopris`, `Paratrephes`)
+      weren't just missing GUIDs, they were importing as orphans at the
+      root of the classification tree, since no genus-level claim
+      existed for them at all. Traced each one to its real source-
+      document heading: `Canejoetal2026AnewspeciesofTenagobia_docling.md`
+      has real `## Naucoridae` / `## Ambrysinae` / `## Helotrephidae` /
+      `## Neotrephinae` section headings, but `TaxonHeadingClassifier`
+      only recognized suprageneric headings *with* an author/year
+      attached (`_BARE_SUPRASPECIFIC_RE`) — a bare "## Naucoridae" with
+      nothing else on the line was invisible, falling through as
+      NOT_A_TAXON. `scarabaeidae_docling.md` is a different case again:
+      it never repeats "Scarabaeidae"/"Scarabaeinae" as an in-body
+      heading at all, stating its whole taxonomic scope once, in the
+      title's "(Coleoptera: Scarabaeidae: Scarabaeinae)" parenthetical.
+      Fixed in `sherborn/extractors/taxon.py`:
+      - `_BARE_SUPRAGENERIC_NO_AUTHOR_RE` recognizes a bare heading with
+        nothing but a name ending in a real ICZN family-group suffix
+        (-idae/-inae/-ini/-oidea) — safe with no author/year at all
+        since that suffix convention doesn't collide with anything else
+        a heading could be.
+      - `TaxonExtractor.extract()` now tracks `current_suprageneric`
+        (superfamily/family/subfamily/tribe, coarse to fine) as it walks
+        headings in document order, resetting finer ranks whenever a
+        coarser one changes (`_reset_finer_ranks`/`_coarser_parent`/
+        `_narrowest_parent`). A genus's parent_name is now this tracked
+        context instead of always `None`.
+      - A genus whose *only* appearance in a document is embedded in a
+        species heading (no standalone banner of its own -- the Canejo
+        paper's convention for e.g. `Australambrysus`) gets an implicit
+        genus claim synthesized on first encounter
+        (`_build_implicit_ancestor_claim`, confidence 0.5, distinct
+        `extractor="TaxonExtractor.implicit_ancestor"` tag, deduped via
+        `seen_genus_names` so a second species under the same genus
+        doesn't duplicate it).
+      - `_suprageneric_from_title()` seeds `current_suprageneric` from a
+        title's parenthetical scope (`scarabaeidae_docling.md`'s case),
+        only trusting the family/subfamily positions when their own
+        suffix actually matches the claimed rank.
+      Net effect on the 10-document corpus: the taxonomy export grew
+      181 -> 190 rows (4 genera + 3 subfamilies + 2 families added,
+      zero species rows changed) and the 4 stderr warnings dropped to
+      zero. `Helotrephidae` and `Scarabaeidae` land as new root-level
+      Family terms (blank guid_parent) since Order isn't tracked -- no
+      safe suffix convention exists to detect order names the way
+      family-group suffixes do, so that's an accepted residual, not a
+      bug. **Caveat found while verifying, per
+      [[sherborn_verification_discipline]]-style checking rather than
+      trusting the regex match alone:** in the same document, `##
+      Hydrometrinae` is followed directly by four `Rhagovelia` species
+      headings with no intervening family heading -- but Rhagovelia's
+      real family is Veliidae, not Hydrometridae. Grepping the source
+      markdown confirms there is no "## Veliidae" heading anywhere in
+      the document at all -- a genuine docling heading-loss gap (same
+      class of bug as the ligature/heading issues fixed earlier this
+      project), not a defect in the new tracking logic, which faithfully
+      reflects the heading structure actually present. Confirmed inert
+      for the real export: `Rhagovelia`/`Hydrometra` are already-known
+      arthropoda.net genera with their own correct family placement
+      already on file, so `ancestry.known()` stops the ancestor climb
+      before ever consulting the synthesized (wrong) parent_name; the
+      one new-to-backbone case (`Appasus quadrivittatus`) isn't
+      Venezuela-relevant in this document, so it never enters the
+      ancestor-climbing path at all. Worth remembering for any *future*
+      document where a genus this happens to is both new-to-backbone
+      *and* Venezuela-relevant -- that combination would need a manual
+      check of the actual heading sequence before trusting the export.
+      New test file `tests/test_taxon_extractor.py` (8 cases) — the
+      first extractor tests in the repo; the extractor and gazetteer
+      modules noted as untested just above are now partially covered.
 - [x] Test coverage — `tests/test_ancestry.py`, `tests/test_drupal_bibliography.py`,
       and `tests/test_drupal_taxonomy.py` (24 cases total) are the first
       tests in the repo; `pytest` had to be installed into `.venv` to run
