@@ -1,28 +1,42 @@
 from __future__ import annotations
 
-import sys
 from uuid import uuid4
 
-from sherborn.taxonomy.ancestry import TaxonAncestry
+from sherborn.taxonomy.countries import find_countries
 
 # Matches the chrysomelidae_taxon Drupal module's `distribution` entity
 # (taxon <-> region junction: src/Entity/Distribution.php in
 # ~/Projects/chrysomelidae-drupal) -- "Taxa por Geografia" in the Drupal
-# UI. `uuid` here is a fresh per-row identifier for this review CSV, not
-# that entity's own Drupal-assigned uuid.
+# UI. Column order/names and the ";" delimiter (see
+# scripts/export_taxon_geography.py) match the real, already-in-production
+# feed files at web/sites/default/files/feeds/geo/*.csv: `taxon`/`region`/
+# `source` are matched by label (scientific name / region name / citation
+# text), not by guid -- there is no guid lookup in this module on purpose.
 #
-# region/geo are always blank -- Sherborn has no structured
-# locality/region extraction yet (LocalityClaim in sherborn/claims/models.py
-# is an unused stub). This is a v1 review file: locality_evidence carries
-# the raw text a human resolves into a `region` guid (and, if precise
-# enough, a `geo` WKT point) before import, same as every other Sherborn
-# export -- claims, not facts, until reviewed.
-TAXON_GEOGRAPHY_FIELDNAMES = ["uuid", "taxon", "region", "occurrence_status", "geo", "locality_evidence"]
+# `region` is auto-filled by scanning distribution_text for known country
+# names (sherborn.taxonomy.countries), one row per country found -- the
+# same country-list shape the real production feed files already fan out
+# by hand (Bechyné 1965's per-species range lists). When no country is
+# recognized (empty distribution_text, or prose the scanner can't parse),
+# `region`/`geo` fall back to blank. `_review_evidence` (appended after the
+# real Drupal columns, safe for Feeds to ignore) always carries the full
+# raw text either way, so an auto-filled `region` can still be checked
+# against its source rather than trusted blindly -- claims, not facts,
+# until reviewed.
+TAXON_GEOGRAPHY_FIELDNAMES = [
+    "uuid",
+    "taxon",
+    "region",
+    "geo",
+    "occurrence_status",
+    "source",
+    "_review_evidence",
+]
 
-# distribution.occurrence_status is a required field in Drupal with no
-# Sherborn-derived source yet. Every row gets this placeholder and needs
-# a manual pass in Drupal -- change here if a different default reads
-# better for this corpus.
+# distribution.occurrence_status is a required field in Drupal. Every
+# production row seen so far is "native" (Bechyné 1965's country-level
+# range data) -- every row here gets that same placeholder and needs a
+# manual pass in Drupal if the corpus text implies otherwise.
 DEFAULT_OCCURRENCE_STATUS = "native"
 
 _EVIDENCE_FIELDS = [
@@ -35,13 +49,15 @@ _EVIDENCE_FIELDS = [
 
 def build_taxon_geography_rows(
     venezuela_claim_rows: list[dict],
-    ancestry: TaxonAncestry,
+    source: str,
 ) -> list[dict]:
     """
     One row per Venezuela-flagged claim that carries at least one piece of
     locality text -- reads the same `*_venezuela_claims.csv` shape
     export_taxon_claims.py already writes, so callers should pass those
-    rows (not the unfiltered `*_claims.csv`).
+    rows (not the unfiltered `*_claims.csv`). `source` is the citation-text
+    string (see sherborn.exporters.citation_text) for the document all of
+    these claims came from.
     """
     rows: list[dict] = []
 
@@ -50,14 +66,8 @@ def build_taxon_geography_rows(
         if confidence and float(confidence) != 1.0:
             continue  # INCOMPLETE fragment, not a real species name.
 
-        scientific_name = claim_row.get("scientific_name", "")
-        taxon_guid = ancestry.guid_of(scientific_name)
-        if not taxon_guid:
-            print(
-                f"warning: {scientific_name!r} not found in the taxon CSV -- "
-                "skipping (no Drupal taxon to attach a distribution record to yet)",
-                file=sys.stderr,
-            )
+        scientific_name = claim_row.get("scientific_name", "").strip()
+        if not scientific_name:
             continue
 
         evidence = " | ".join(
@@ -68,15 +78,20 @@ def build_taxon_geography_rows(
         if not evidence:
             continue  # nothing for a human to resolve into a region/geo from.
 
-        rows.append(
-            {
-                "uuid": str(uuid4()),
-                "taxon": taxon_guid,
-                "region": "",
-                "occurrence_status": DEFAULT_OCCURRENCE_STATUS,
-                "geo": "",
-                "locality_evidence": evidence,
-            }
-        )
+        countries = find_countries(claim_row.get("distribution_text", ""))
+        regions = countries or [""]  # fall back to one blank-region review row.
+
+        for region in regions:
+            rows.append(
+                {
+                    "uuid": str(uuid4()),
+                    "taxon": scientific_name,
+                    "region": region,
+                    "geo": "",
+                    "occurrence_status": DEFAULT_OCCURRENCE_STATUS,
+                    "source": source,
+                    "_review_evidence": evidence,
+                }
+            )
 
     return rows
