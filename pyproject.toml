@@ -20,7 +20,8 @@ dependencies = [
     "rapidfuzz>=3.0",
     "pandas>=2.0",
     "markitdown",
-    "docling"
+    "docling",
+    "ocrmac; sys_platform == 'darwin'"
 ]
 
 [tool.setuptools.packages.find]

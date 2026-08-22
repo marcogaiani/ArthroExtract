@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import argparse
 import logging
 import threading
 import time
 from pathlib import Path
 
-from docling.document_converter import DocumentConverter
+from docling.datamodel.base_models import InputFormat
+from docling.datamodel.pipeline_options import PdfPipelineOptions
+from docling.document_converter import DocumentConverter, PdfFormatOption
 
 # Surfaces docling's own internal progress logs (page processing, model
 # loading, etc.) instead of running silently.
@@ -79,35 +82,99 @@ def _convert_with_heartbeat(converter: DocumentConverter, pdf: Path):
     return result
 
 
+def _build_converter(*, force_ocr: bool) -> DocumentConverter:
+    if not force_ocr:
+        return DocumentConverter()
+
+    # Some scanned "Separata"/offprint PDFs (old reprints digitized decades
+    # ago) already carry an embedded text layer that is itself corrupted --
+    # e.g. "Lactina" -> "L«ctina", "flava" -> "£lava". Docling only OCRs
+    # pages it judges to be image-only; when a (bad) text layer already
+    # exists, it trusts that layer and never runs OCR at all, so swapping
+    # OCR engines changes nothing (confirmed: byte-identical output from
+    # rapidocr vs ocrmac on the same corrupted-text-layer PDF). Real bug:
+    # 1978_Separata_194_0.pdf's embedded text layer produced headings like
+    # "L«ctina chalcoptera HAROLD" that no taxon-name regex could ever
+    # match, silently dropping ~95% of that document's claims. Forcing a
+    # full-page OCR pass discards the bad embedded layer and re-derives
+    # text straight from the page image instead -- on the same file this
+    # produced clean output ("Lactina chalcoptera HAROLD"). Not the
+    # default: a good, born-digital text layer is strictly more accurate
+    # than any OCR pass, so this should only be opted into for documents
+    # already known/suspected to have a corrupted embedded layer.
+    options = PdfPipelineOptions()
+    options.do_ocr = True
+    options.ocr_options.force_full_page_ocr = True
+    return DocumentConverter(
+        format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
+    )
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Convert PDFs in data/input/ to Markdown via docling."
+    )
+    parser.add_argument(
+        "files",
+        nargs="*",
+        help=(
+            "Specific PDF filenames (relative to data/input/) to convert. "
+            "Defaults to every PDF in data/input/."
+        ),
+    )
+    parser.add_argument(
+        "--force-ocr",
+        action="store_true",
+        help=(
+            "Discard any embedded text layer and re-OCR every page from "
+            "the image instead. Use for documents with a known-corrupted "
+            "embedded text layer -- see comment in _build_converter."
+        ),
+    )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Reconvert even if a _docling.md output already exists.",
+    )
+    args = parser.parse_args()
+
     if not INPUT_DIR.exists():
         print(f"Input directory not found: {INPUT_DIR}")
         return
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    pdfs = sorted(INPUT_DIR.glob("*.pdf"))
+    if args.files:
+        pdfs = sorted(INPUT_DIR / name for name in args.files)
+        missing = [pdf for pdf in pdfs if not pdf.exists()]
+        if missing:
+            for pdf in missing:
+                print(f"Not found: {pdf}")
+            return
+    else:
+        pdfs = sorted(INPUT_DIR.glob("*.pdf"))
+
     if not pdfs:
         print(f"No PDFs found in {INPUT_DIR}")
         return
 
-    new_pdfs = [
+    to_convert = pdfs if args.overwrite else [
         pdf for pdf in pdfs
         if not (OUTPUT_DIR / f"{pdf.stem}_docling.md").exists()
     ]
 
-    if not new_pdfs:
-        print(f"Nothing new -- all {len(pdfs)} PDF(s) in {INPUT_DIR} already converted.")
+    if not to_convert:
+        print(f"Nothing new -- all {len(pdfs)} PDF(s) already converted. Pass --overwrite to redo them.")
         return
 
-    converter = DocumentConverter()
-    for i, pdf in enumerate(new_pdfs, start=1):
+    converter = _build_converter(force_ocr=args.force_ocr)
+    for i, pdf in enumerate(to_convert, start=1):
         output_path = OUTPUT_DIR / f"{pdf.stem}_docling.md"
-        print(f"[{i}/{len(new_pdfs)}] Converting {pdf.name} -> {output_path.name}")
+        print(f"[{i}/{len(to_convert)}] Converting {pdf.name} -> {output_path.name}")
         result = _convert_with_heartbeat(converter, pdf)
         output_path.write_text(_export_markdown(result.document), encoding="utf-8")
 
-    print(f"Done. Converted {len(new_pdfs)} new file(s).")
+    print(f"Done. Converted {len(to_convert)} file(s).")
 
 
 if __name__ == "__main__":

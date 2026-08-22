@@ -40,6 +40,25 @@ class TaxonNameKind(Enum):
 # Latin ligatures (ffi, ffl, ff) may need adding if seen elsewhere.
 _LIGATURE_SPLIT_RE = re.compile(r"(fi|fl)\s{2,}(?=[a-zëïöäüÀ-ÿ])")
 
+# Docling/OCR sometimes turns a marginal status glyph at the start of a
+# heading (original symbol unknown -- likely a dagger, checkbox, or
+# similar marker in the source PDF's margin) into a single stray
+# uppercase letter or a bare "*"/"&" with no word of its own attached --
+# e.g. "X Epitrix villosa HAROLD, 1876", "* Epitrix halophila n. sp.",
+# "&amp; Epitrix ruderalis n. sp." (already unescaped to "&" by the time
+# this runs). Real bug: 1978_Separata_194_docling.md has this on nearly
+# every species heading, hiding ~10 species behind a token that sits
+# before every name regex's `^` anchor. Distinguished from a genuine
+# abbreviated genus ("T. lisus", a known real convention -- see
+# docs/roadmap.md) by the missing period: an abbreviated genus is always
+# "X." (letter + period), never a bare "X ". Only stripped when what
+# immediately follows actually looks like "Genus species" (a Title-case
+# word then a lowercase word), so an unrelated line starting with a real
+# single capital letter isn't silently mutilated.
+_LEADING_ARTIFACT_RE = re.compile(
+    r"^(?:[A-Z]|\*|&)\s+(?=[A-Z][a-zëïöäüÀ-ÿ]+\s+[a-zëïöäüÀ-ÿ])"
+)
+
 # Sometimes appended directly to a heading with no separating punctuation,
 # e.g. "Canthon bicolor Castelnau, 1840 Fig. 15A" or "Digitonthophagus
 # gazella Fig. 45A". Without this, the trailing text breaks every regex's
@@ -222,6 +241,29 @@ _SPECIES_RE = re.compile(
     r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+)"
     r"(?:\s*\(\s*(?P<subgenus>[A-Z][A-Za-zëïöäüÀ-ÿ]+)\s*\))?"
     r"\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+)"
+    r"(\s+\((?P<paren_author>.+?),?\s*(?P<paren_year>\d{4})\)"
+    r"|\s+(?P<author>[A-ZÀ-ÿ].+?),?\s*(?P<year>\d{4})"
+    r")?" + _TRAILING_FIGURE_RE + r"$"
+)
+
+# Small-caps typesetting (docling/OCR renders it as literal all-uppercase,
+# with no font-style info surviving) is a real, separate convention from
+# the Title-case default above -- e.g. "BRASILAPHTHONA ANTHRACINA n. sp."
+# / "BRASILAPHTHONA EREDIA (BECHYNÉ)" in 1976_Separata_191_docling.md,
+# where EVERY heading in the document is fully uppercase. Kept as its own
+# regex rather than folded into _SPECIES_RE's character classes, and
+# gated to is_heading=True at the call site (mirroring
+# _BARE_SUPRASPECIFIC_RE's own is_heading restriction, same reason): an
+# all-caps two-word run with no name regex to anchor it is common enough
+# in section titles and reference blocks that this must not be tried
+# against arbitrary paragraph text corpus-wide, only against a Heading
+# node's own text. Matched genus/species text is re-cased to normal
+# Title-case/lowercase in _classify_species_match before being stored,
+# so exported scientific_name values are never left shouting.
+_ALLCAPS_SPECIES_RE = re.compile(
+    r"^(?P<genus>[A-Z][A-ZÀ-Þ]{2,})"
+    r"(?:\s*\(\s*(?P<subgenus>[A-Z][A-ZÀ-Þ]{2,})\s*\))?"
+    r"\s+(?P<species>[A-ZÀ-Þ]{3,})"
     r"(\s+\((?P<paren_author>.+?),?\s*(?P<paren_year>\d{4})\)"
     r"|\s+(?P<author>[A-ZÀ-ÿ].+?),?\s*(?P<year>\d{4})"
     r")?" + _TRAILING_FIGURE_RE + r"$"
@@ -469,11 +511,34 @@ _TYPE_LOCALITY_RE = re.compile(
 # for review). Scoping the flag to just the marker keeps "Sp. Nov." /
 # "NEW SPECIES" case variants recognized without reopening this hole.
 _NEW_SPECIES_RE = re.compile(
-    r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+)"
+    # Genus alternates Title-case with the same small-caps-as-uppercase
+    # shape _ALLCAPS_SPECIES_RE handles (see there) -- safe to fold
+    # directly into this regex's own character class, unlike
+    # _ALLCAPS_SPECIES_RE's own is_heading gating, because the mandatory
+    # "n. sp."/"sp. nov." marker below already does all the same
+    # false-positive-rejection work for this regex that is_heading does
+    # for the bare/no-marker one.
+    r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+|[A-Z][A-ZÀ-Þ]{2,})"
     r"(?:\s*\(\s*(?P<subgenus>[A-Z][A-Za-zëïöäüÀ-ÿ]+)\s*\))?"
-    r"\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+)\s+"
+    # The trailing ",?" lets a bare epithet be followed directly by "n.
+    # sp." with no author in between but a comma anyway ("Percolaspis
+    # traumatologica, n. sp.") -- a distinct, French-journal-convention
+    # sibling of the "epithet n. sp." (no comma) shape covered above.
+    # Confirmed 10 real headings across the Separata corpus (e.g.
+    # "Colaspis apochroma, n. sp.", "Trichospinthera gruneri, n. sp.").
+    r"\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+|[A-ZÀ-Þ]{3,}),?\s+"
     r"(?:(?P<author>[A-ZÀ-ÿ].*?),?\s*)?"
-    r"(?i:new species|sp\.\s*nov\.?|spec\.\s*nov\.?|gen\.\s*et\s*sp\.\s*nov\.?)"
+    # "n. sp." (occasionally "n.sp.") is the Bechyné/Springlova de Bechyné
+    # convention used throughout the 1969-1978 Separata corpus -- 225+
+    # headings there use it exclusively and NONE use "sp. nov.", so
+    # without this alternative every new-species heading in that whole
+    # batch classified as NOT_A_TAXON even once the OCR/text-layer
+    # corruption bug (see convert_new_pdfs.py's force_full_page_ocr) was
+    # fixed. Deliberately does NOT also match "n. subsp." (trinomial
+    # subspecies, not yet supported by this single-species-epithet regex
+    # -- see docs/roadmap.md's "trinomial/subspecies support" item) or
+    # "n. gen." (a new-GENUS marker, a different heading shape entirely).
+    r"(?i:new species|sp\.\s*nov\.?|spec\.\s*nov\.?|gen\.\s*et\s*sp\.\s*nov\.?|n\.\s*sp\.?)"
     + _TRAILING_FIGURE_RE + r"$"
 )
 
@@ -506,6 +571,34 @@ class ClassifiedName:
     is_new_species: bool = False
 
 
+def _titlecase_taxon(word: str | None) -> str | None:
+    """
+    Re-cases a genus/subgenus token matched via the all-caps
+    (small-caps-as-uppercase) regex alternatives back to normal Latin-name
+    casing ("BRASILAPHTHONA" -> "Brasilaphthona") before it reaches a
+    claim's scientific_name -- exported names should never shout, even
+    though _ALLCAPS_SPECIES_RE and _NEW_SPECIES_RE's all-caps alternative
+    both need the raw uppercase text to match in the first place. A no-op
+    (returns word unchanged) whenever word isn't fully uppercase, so it's
+    safe to call unconditionally on every match, all-caps or not. Species
+    epithets use _lowercase_taxon instead -- never Title-case, per
+    nomenclatural convention.
+    """
+    if word and word.isupper():
+        return word[0] + word[1:].lower()
+    return word
+
+
+def _lowercase_taxon(word: str | None) -> str | None:
+    """Species-epithet counterpart to _titlecase_taxon -- a shouty match
+    ("ANTHRACINA") becomes fully lowercase ("anthracina"), never
+    Title-case, since species epithets are never capitalized. No-op for
+    an already-lowercase match."""
+    if word and word.isupper():
+        return word.lower()
+    return word
+
+
 def _classify_species_match(
     text: str, match: re.Match, *, allow_incomplete: bool
 ) -> ClassifiedName:
@@ -517,8 +610,15 @@ def _classify_species_match(
     (INCOMPLETE) result or should fall through as NOT_A_TAXON --
     controlled here by allow_incomplete, since the open-ended trailing
     regex requires an author/year match by construction and should never
-    reach the bare-binomial branch at all.
+    reach the bare-binomial branch at all. Also shared by
+    _ALLCAPS_SPECIES_RE (see classify()), which is why every captured
+    name group is run through _titlecase_taxon here rather than at each
+    call site.
     """
+    genus = _titlecase_taxon(match.group("genus"))
+    subgenus = _titlecase_taxon(match.group("subgenus"))
+    species = _lowercase_taxon(match.group("species"))
+
     paren_author = match.group("paren_author")
     paren_year = match.group("paren_year")
     plain_author = match.group("author")
@@ -535,16 +635,16 @@ def _classify_species_match(
         return ClassifiedName(
             kind=TaxonNameKind.INCOMPLETE,
             text=text,
-            genus=match.group("genus"),
-            subgenus=match.group("subgenus"),
-            species=match.group("species"),
+            genus=genus,
+            subgenus=subgenus,
+            species=species,
         )
     return ClassifiedName(
         kind=TaxonNameKind.SPECIES,
         text=text,
-        genus=match.group("genus"),
-        subgenus=match.group("subgenus"),
-        species=match.group("species"),
+        genus=genus,
+        subgenus=subgenus,
+        species=species,
         authorship=author.strip() if author else None,
         year=int(year_str) if year_str else None,
         original_combination=paren_author is None,
@@ -568,6 +668,7 @@ class TaxonHeadingClassifier:
     def classify(self, raw_text: str, *, is_heading: bool = False) -> ClassifiedName:
         text = html.unescape(raw_text).strip()
         text = _LIGATURE_SPLIT_RE.sub(r"\1", text)
+        text = _LEADING_ARTIFACT_RE.sub("", text)
         normalized = re.sub(r"\s+", " ", text)
 
         if normalized.lower() in KNOWN_SECTION_LABELS:
@@ -624,14 +725,24 @@ class TaxonHeadingClassifier:
             return ClassifiedName(
                 kind=TaxonNameKind.SPECIES,
                 text=text,
-                genus=new_species_match.group("genus"),
-                subgenus=new_species_match.group("subgenus"),
-                species=new_species_match.group("species"),
+                genus=_titlecase_taxon(new_species_match.group("genus")),
+                subgenus=_titlecase_taxon(new_species_match.group("subgenus")),
+                species=_lowercase_taxon(new_species_match.group("species")),
                 authorship=new_species_author.strip() if new_species_author else None,
                 year=None,  # not present in "new species"/"sp. nov." headings
                 original_combination=True,  # a new species is always original
                 is_new_species=True,
             )
+
+        # Heading-only, same reason as _BARE_SUPRASPECIFIC_RE above: an
+        # all-caps two-word run with a plausible author/year attached is
+        # common enough outside real species headings (references,
+        # section titles) that this must not run against paragraph text
+        # corpus-wide -- see _ALLCAPS_SPECIES_RE's own comment.
+        if is_heading:
+            allcaps_match = _ALLCAPS_SPECIES_RE.match(normalized)
+            if allcaps_match:
+                return _classify_species_match(text, allcaps_match, allow_incomplete=True)
 
         species_match = _SPECIES_RE.match(normalized)
         if species_match:
