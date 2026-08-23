@@ -43,20 +43,34 @@ _LIGATURE_SPLIT_RE = re.compile(r"(fi|fl)\s{2,}(?=[a-zëïöäüÀ-ÿ])")
 # Docling/OCR sometimes turns a marginal status glyph at the start of a
 # heading (original symbol unknown -- likely a dagger, checkbox, or
 # similar marker in the source PDF's margin) into a single stray
-# uppercase letter or a bare "*"/"&" with no word of its own attached --
-# e.g. "X Epitrix villosa HAROLD, 1876", "* Epitrix halophila n. sp.",
-# "&amp; Epitrix ruderalis n. sp." (already unescaped to "&" by the time
-# this runs). Real bug: 1978_Separata_194_docling.md has this on nearly
-# every species heading, hiding ~10 species behind a token that sits
-# before every name regex's `^` anchor. Distinguished from a genuine
-# abbreviated genus ("T. lisus", a known real convention -- see
-# docs/roadmap.md) by the missing period: an abbreviated genus is always
-# "X." (letter + period), never a bare "X ". Only stripped when what
-# immediately follows actually looks like "Genus species" (a Title-case
-# word then a lowercase word), so an unrelated line starting with a real
-# single capital letter isn't silently mutilated.
+# character with no word of its own attached -- e.g. "X Epitrix villosa
+# HAROLD, 1876", "* Epitrix halophila n. sp.", "&amp; Epitrix ruderalis
+# n. sp." (already unescaped to "&" by the time this runs). Real bug:
+# 1978_Separata_194_docling.md has this on nearly every species heading,
+# hiding ~10 species behind a token that sits before every name regex's
+# `^` anchor. Distinguished from a genuine abbreviated genus ("T. lisus",
+# a known real convention -- see docs/roadmap.md) by the missing period:
+# an abbreviated genus is always "X." (letter + period), never a bare
+# "X ". Only stripped when what immediately follows actually looks like
+# "Genus species" (a Title-case word then a lowercase word), so an
+# unrelated line starting with a real single capital letter isn't
+# silently mutilated.
+#
+# The same glyph OCRs to a much wider variety of single characters than
+# first thought -- confirmed real bug found auditing 1975_Separata_189_
+# docling.md, where nearly every one of ~90 species headings carries one
+# of ×, ‹, ›, ·, ~, +, a lowercase letter, a bare digit (no period -- "7
+# Heikertingeria seminigra", distinct from a real numbered section like
+# "2. Habrophorini..." which keeps its period and so isn't touched), or
+# "<" (from an unescaped "&lt;"). Widened from the original [A-Z]/*/&
+# alternation to cover all of them, still gated by the same "Genus
+# species" lookahead as the sole safety net -- see docs/roadmap.md for
+# why an even broader "any short token" version was rejected (numbered
+# French/German section headings like "I. Caracteres du..." coincidentally
+# share the same surface shape and must not be mistaken for this glyph).
 _LEADING_ARTIFACT_RE = re.compile(
-    r"^(?:[A-Z]|\*|&)\s+(?=[A-Z][a-zëïöäüÀ-ÿ]+\s+[a-zëïöäüÀ-ÿ])"
+    r"^(?:[A-Za-z]|[0-9]+|\*|&|×|‹|›|·|~|\+|<)\s+"
+    r"(?=[A-Z][a-zëïöäüÀ-ÿ]+\s+[a-zëïöäüÀ-ÿ])"
 )
 
 # Sometimes appended directly to a heading with no separating punctuation,
@@ -240,7 +254,14 @@ def _narrowest_parent(current: dict[str, str]) -> str | None:
 _SPECIES_RE = re.compile(
     r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+)"
     r"(?:\s*\(\s*(?P<subgenus>[A-Z][A-Za-zëïöäüÀ-ÿ]+)\s*\))?"
-    r"\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+)"
+    # Must START with a real letter -- a bare run of hyphens ("-") alone
+    # is not a species epithet. Real bug: a distribution-list fragment
+    # like "Colombia - Venezuela", split by docling so only "Colombia -"
+    # reached this node, matched as genus="Colombia" species="-" (the
+    # old [a-zëïöäüÀ-ÿ\-]+ class allowed an all-hyphen "epithet"), and
+    # became a bogus synonym claim under whatever real species preceded
+    # it in the same synonymy zone.
+    r"\s+(?P<species>[a-zëïöäüÀ-ÿ][a-zëïöäüÀ-ÿ\-]*)"
     r"(\s+\((?P<paren_author>.+?),?\s*(?P<paren_year>\d{4})\)"
     r"|\s+(?P<author>[A-ZÀ-ÿ].+?),?\s*(?P<year>\d{4})"
     r")?" + _TRAILING_FIGURE_RE + r"$"
@@ -249,24 +270,38 @@ _SPECIES_RE = re.compile(
 # Small-caps typesetting (docling/OCR renders it as literal all-uppercase,
 # with no font-style info surviving) is a real, separate convention from
 # the Title-case default above -- e.g. "BRASILAPHTHONA ANTHRACINA n. sp."
-# / "BRASILAPHTHONA EREDIA (BECHYNÉ)" in 1976_Separata_191_docling.md,
-# where EVERY heading in the document is fully uppercase. Kept as its own
-# regex rather than folded into _SPECIES_RE's character classes, and
-# gated to is_heading=True at the call site (mirroring
-# _BARE_SUPRASPECIFIC_RE's own is_heading restriction, same reason): an
-# all-caps two-word run with no name regex to anchor it is common enough
-# in section titles and reference blocks that this must not be tried
-# against arbitrary paragraph text corpus-wide, only against a Heading
-# node's own text. Matched genus/species text is re-cased to normal
-# Title-case/lowercase in _classify_species_match before being stored,
-# so exported scientific_name values are never left shouting.
+# in 1976_Separata_191_docling.md, where EVERY heading in the document is
+# fully uppercase. Kept as its own regex rather than folded into
+# _SPECIES_RE's character classes, and gated to is_heading=True at the
+# call site (mirroring _BARE_SUPRASPECIFIC_RE's own is_heading
+# restriction, same reason): an all-caps two-word run with no name regex
+# to anchor it is common enough in section titles and reference blocks
+# that this must not be tried against arbitrary paragraph text
+# corpus-wide, only against a Heading node's own text. Matched
+# genus/species text is re-cased to normal Title-case/lowercase in
+# _classify_species_match before being stored, so exported
+# scientific_name values are never left shouting.
+#
+# The trailing author/year group is MANDATORY here (unlike _SPECIES_RE's
+# own optional one) -- real bug: with it optional, a bare two-all-caps-
+# word heading with nothing else on the line (front-matter noise like
+# "ZOOLOGISCHEN STAATSSAMMLUNG", the journal's own name, or "BEITRÄGE
+# ZUR...") matched as an INCOMPLETE species, which in turn triggered a
+# bogus "new genus" claim once TaxonExtractor started synthesizing
+# implicit ancestors (see extract()). A real all-caps species heading
+# without the "n. sp."/"sp. nov." marker (handled separately by
+# _NEW_SPECIES_RE) always carries SOME author citation in this corpus,
+# even when the year is missing (a bare author or "(Author)" with no
+# year, e.g. "BRASILAPHTHONA EREDIA (BECHYNÉ)", is not yet supported by
+# either this regex or _SPECIES_RE -- a separate, pre-existing gap, not
+# a regression from this fix).
 _ALLCAPS_SPECIES_RE = re.compile(
     r"^(?P<genus>[A-Z][A-ZÀ-Þ]{2,})"
     r"(?:\s*\(\s*(?P<subgenus>[A-Z][A-ZÀ-Þ]{2,})\s*\))?"
     r"\s+(?P<species>[A-ZÀ-Þ]{3,})"
     r"(\s+\((?P<paren_author>.+?),?\s*(?P<paren_year>\d{4})\)"
     r"|\s+(?P<author>[A-ZÀ-ÿ].+?),?\s*(?P<year>\d{4})"
-    r")?" + _TRAILING_FIGURE_RE + r"$"
+    r")" + _TRAILING_FIGURE_RE + r"$"
 )
 
 # Fallback for when docling glues a species heading directly onto its own
@@ -305,7 +340,8 @@ _ALLCAPS_SPECIES_RE = re.compile(
 _SPECIES_WITH_TRAILING_TEXT_RE = re.compile(
     r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+)"
     r"(?:\s*\(\s*(?P<subgenus>[A-Z][A-Za-zëïöäüÀ-ÿ]+)\s*\))?"
-    r"\s+(?P<species>[a-zëïöäüÀ-ÿ\-]{3,})"
+    # Must start with a real letter -- see _SPECIES_RE's own comment.
+    r"\s+(?P<species>[a-zëïöäüÀ-ÿ][a-zëïöäüÀ-ÿ\-]{2,})"
     r"(?:\s+\((?P<paren_author>.+?),?\s*(?P<paren_year>\d{4})\)"
     r"|\s+(?P<author>[A-ZÀ-ÿ].+?),?\s*(?P<year>\d{4}))"
 )
@@ -483,6 +519,21 @@ _TYPE_LOCALITY_RE = re.compile(
     r"Localidade[ -]tipo)\s*:\s*([^.]+)\."
 )
 
+# Some documents (the whole Bechyné/Springlová de Bechyné Separata corpus,
+# in both French and Spanish) never use a "Type locality:"-style label at
+# all -- the account's very first sentence, right after the species
+# heading, IS the type locality/material data, completely unlabeled
+# ("Venezuela, Monagas: Caripe, 12-IX-1965 (F. Fernández Yépez...)."). Real
+# bug found via Marco's manual review: this left every Venezuela-described
+# species in these documents with described_from_venezuela unset (not
+# even False), so venezuela_claims.csv came out completely empty even
+# though the account plainly states Venezuela in its opening words.
+# Deliberately anchored to the very start of the synonymy zone and to the
+# literal word "Venezuela" (not a general country-name parser) -- a
+# same-shaped sentence for any OTHER country is correctly left alone by
+# this fallback, since only Venezuela-relevance is being detected here.
+_BARE_LOCALITY_RE = re.compile(r"^Venezuela\b[^.]*\.")
+
 
 # "Belostoma zecai Stefanello, new species" / "... Stefanello sp. nov."
 # "Tenagobia ( Romanogobia ) bolivariana Canejo & Moreira, sp. nov."
@@ -526,7 +577,9 @@ _NEW_SPECIES_RE = re.compile(
     # sibling of the "epithet n. sp." (no comma) shape covered above.
     # Confirmed 10 real headings across the Separata corpus (e.g.
     # "Colaspis apochroma, n. sp.", "Trichospinthera gruneri, n. sp.").
-    r"\s+(?P<species>[a-zëïöäüÀ-ÿ\-]+|[A-ZÀ-Þ]{3,}),?\s+"
+    # Species group must start with a real letter -- see _SPECIES_RE's
+    # own comment on the bare-hyphen bug this avoids.
+    r"\s+(?P<species>[a-zëïöäüÀ-ÿ][a-zëïöäüÀ-ÿ\-]*|[A-ZÀ-Þ]{3,}),?\s+"
     r"(?:(?P<author>[A-ZÀ-ÿ].*?),?\s*)?"
     # "n. sp." (occasionally "n.sp.") is the Bechyné/Springlova de Bechyné
     # convention used throughout the 1969-1978 Separata corpus -- 225+
@@ -534,11 +587,33 @@ _NEW_SPECIES_RE = re.compile(
     # without this alternative every new-species heading in that whole
     # batch classified as NOT_A_TAXON even once the OCR/text-layer
     # corruption bug (see convert_new_pdfs.py's force_full_page_ocr) was
-    # fixed. Deliberately does NOT also match "n. subsp." (trinomial
-    # subspecies, not yet supported by this single-species-epithet regex
-    # -- see docs/roadmap.md's "trinomial/subspecies support" item) or
-    # "n. gen." (a new-GENUS marker, a different heading shape entirely).
+    # fixed. Deliberately does NOT also match "n. subsp." (a trinomial,
+    # handled separately by _NEW_SUBSPECIES_RE below) or "n. gen." (a
+    # new-GENUS marker, a different heading shape entirely).
     r"(?i:new species|sp\.\s*nov\.?|spec\.\s*nov\.?|gen\.\s*et\s*sp\.\s*nov\.?|n\.\s*sp\.?)"
+    + _TRAILING_FIGURE_RE + r"$"
+)
+
+# Trinomial sibling of _NEW_SPECIES_RE -- "Genus species subspecies n.
+# subsp."/"nov. subsp." Real gap found via Marco's manual review of the
+# Separata batch: "Acanthonycha jacobyi cojedenya n. subsp." was
+# COMPLETELY invisible (not even an INCOMPLETE fragment), and the same
+# corpus has at least 8 more real subspecies sharing this exact shape
+# (e.g. "Dinaltica bogotana bucalis n. subsp.", "Neodiphaulaca
+# janthinipennis mesotricha nov. subsp."). Deliberately does NOT attempt
+# the OTHER subspecies convention seen in this same corpus -- an
+# abbreviated-genus trinomial embedded inside a numbered bullet-list item
+# rather than its own heading (e.g. "* 1. H. avila selene: ...") -- that
+# needs bullet-list-aware parsing and abbreviated-genus expansion, a
+# materially bigger feature than this heading-shaped regex; left as a
+# known, documented gap (docs/roadmap.md).
+_NEW_SUBSPECIES_RE = re.compile(
+    r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+|[A-Z][A-ZÀ-Þ]{2,})"
+    r"(?:\s*\(\s*(?P<subgenus>[A-Z][A-Za-zëïöäüÀ-ÿ]+)\s*\))?"
+    r"\s+(?P<species>[a-zëïöäüÀ-ÿ][a-zëïöäüÀ-ÿ\-]*|[A-ZÀ-Þ]{3,})"
+    r"\s+(?P<subspecies>[a-zëïöäüÀ-ÿ][a-zëïöäüÀ-ÿ\-]*|[A-ZÀ-Þ]{3,}),?\s+"
+    r"(?:(?P<author>[A-ZÀ-ÿ].*?),?\s*)?"
+    r"(?i:n\.\s*subsp\.?|nov\.\s*subsp\.?|subsp\.\s*nov\.?)"
     + _TRAILING_FIGURE_RE + r"$"
 )
 
@@ -546,10 +621,12 @@ _NEW_SPECIES_RE = re.compile(
 class ClassifiedName:
     kind: TaxonNameKind
     text: str
-    # Only set for GENUS-kind names, where the rank may be suprageneric
+    # Set for GENUS-kind names, where the rank may be suprageneric
     # ("subfamily"/"tribe", inferred from the name's suffix) rather than a
-    # true genus. None everywhere else -- species-rank claims derive their
-    # rank from `kind` as before.
+    # true genus; also set to "subspecies" for a SPECIES-kind trinomial
+    # (see `subspecies` below and _NEW_SUBSPECIES_RE). None otherwise --
+    # an ordinary binomial species-rank claim derives its rank from
+    # `kind` alone, same as before.
     rank: str | None = None
     genus: str | None = None
     # Captured when present (e.g. "Tenagobia (Romanogobia) bolivariana")
@@ -557,6 +634,10 @@ class ClassifiedName:
     # _build_scientific_name.
     subgenus: str | None = None
     species: str | None = None
+    # Set only for a trinomial match (_NEW_SUBSPECIES_RE) -- the
+    # subspecies epithet, appended to "genus species" in
+    # _build_scientific_name to form the full trinomial.
+    subspecies: str | None = None
     authorship: str | None = None
     year: int | None = None
     # True  = "Genus species Author, Year"   (original combination)
@@ -734,6 +815,23 @@ class TaxonHeadingClassifier:
                 is_new_species=True,
             )
 
+        new_subspecies_match = _NEW_SUBSPECIES_RE.match(normalized)
+        if new_subspecies_match:
+            new_subspecies_author = new_subspecies_match.group("author")
+            return ClassifiedName(
+                kind=TaxonNameKind.SPECIES,
+                text=text,
+                rank="subspecies",
+                genus=_titlecase_taxon(new_subspecies_match.group("genus")),
+                subgenus=_titlecase_taxon(new_subspecies_match.group("subgenus")),
+                species=_lowercase_taxon(new_subspecies_match.group("species")),
+                subspecies=_lowercase_taxon(new_subspecies_match.group("subspecies")),
+                authorship=new_subspecies_author.strip() if new_subspecies_author else None,
+                year=None,
+                original_combination=True,
+                is_new_species=True,
+            )
+
         # Heading-only, same reason as _BARE_SUPRASPECIFIC_RE above: an
         # all-caps two-word run with a plausible author/year attached is
         # common enough outside real species headings (references,
@@ -882,6 +980,10 @@ class TaxonExtractor:
         # explicit heading of their own, or a synthesized one (see below)
         # -- so a genus is never synthesized twice.
         seen_genus_names: set[str] = set()
+        # Same idea, one rank up: binomials that already have their own
+        # species-level claim, so a later trinomial (subspecies) referring
+        # to the same binomial doesn't get a redundant synthesized one.
+        seen_species_names: set[str] = set()
         # Scientific name of the most recent Heading-level species account
         # while still inside its synonymy block (before its first
         # recognized content section) -- any bare name found on a
@@ -964,19 +1066,47 @@ class TaxonExtractor:
                 # genus.
                 parent_name = synonymy_zone_heading
             else:
-                # Always prefer the genus parsed directly from this name's
-                # own binomial -- current_genus (the most recent "Genus X
-                # Author, Year" heading) is a stale, document-order-based
-                # signal that can outlive its actual scope. Real bug found
-                # in scarabaeidae_docling.md: a "Records to be confirmed
-                # for Venezuela" section lists species from several genera
-                # under one old "Genus Anisocanthon..." heading with no
-                # per-genus subheadings, so every later species (e.g.
-                # "Canthidium basipunctatum") was wrongly parented to
-                # Anisocanthon. current_genus is kept only as a fallback
-                # for the (currently unobserved) case where a claim has no
-                # genus of its own.
-                parent_name = result.genus or current_genus
+                if result.subspecies:
+                    # A subspecies' parent is the binomial (Genus species),
+                    # not the bare genus -- matches the arthropoda.net
+                    # master vocabulary's own convention, where a
+                    # Subspecies row's parent_term is always the species
+                    # (see sherborn/taxonomy/parent_guid_resolver.py).
+                    binomial = _binomial_name(result)
+                    parent_name = binomial
+                    if binomial and binomial.lower() not in seen_species_names:
+                        claims.append(
+                            _build_implicit_ancestor_claim(
+                                binomial,
+                                rank="species",
+                                parent_name=result.genus,
+                                document=document,
+                                node_id=node.id,
+                                evidence_text=(
+                                    f"(inferred: {binomial!r} has no standalone "
+                                    "heading of its own in this document, only "
+                                    "appears embedded in a subspecies heading)"
+                                ),
+                                gazetteer=self._gazetteer,
+                            )
+                        )
+                        seen_species_names.add(binomial.lower())
+                else:
+                    # Always prefer the genus parsed directly from this
+                    # name's own binomial -- current_genus (the most
+                    # recent "Genus X Author, Year" heading) is a stale,
+                    # document-order-based signal that can outlive its
+                    # actual scope. Real bug found in
+                    # scarabaeidae_docling.md: a "Records to be confirmed
+                    # for Venezuela" section lists species from several
+                    # genera under one old "Genus Anisocanthon..." heading
+                    # with no per-genus subheadings, so every later
+                    # species (e.g. "Canthidium basipunctatum") was
+                    # wrongly parented to Anisocanthon. current_genus is
+                    # kept only as a fallback for the (currently
+                    # unobserved) case where a claim has no genus of its
+                    # own.
+                    parent_name = result.genus or current_genus
 
                 # A genus whose ONLY appearance anywhere in the document
                 # is embedded in a species heading (no standalone "Genus
@@ -985,7 +1115,21 @@ class TaxonExtractor:
                 # GENUS branch above, so it needs its own claim
                 # synthesized here, or it has no ancestor data at all on
                 # export -- see _BARE_SUPRAGENERIC_NO_AUTHOR_RE's comment.
-                if result.genus and result.genus.lower() not in seen_genus_names:
+                #
+                # Restricted to real SPECIES-kind matches -- NOT
+                # INCOMPLETE fragments. Real bug: _ALLCAPS_SPECIES_RE's
+                # bare two-all-caps-word match for non-taxonomic front
+                # matter ("ZOOLOGISCHEN STAATSSAMMLUNG", a journal's own
+                # name) classifies as INCOMPLETE (no author/year), and was
+                # compounding into a bogus "new genus" claim once this
+                # synthesis existed at all -- a genuinely uncertain,
+                # needs-review fragment shouldn't also manufacture a new
+                # Drupal-bound taxonomy term.
+                if (
+                    result.kind is TaxonNameKind.SPECIES
+                    and result.genus
+                    and result.genus.lower() not in seen_genus_names
+                ):
                     claims.append(
                         _build_implicit_ancestor_claim(
                             result.genus,
@@ -1003,14 +1147,19 @@ class TaxonExtractor:
                     )
                     seen_genus_names.add(result.genus.lower())
 
+                if result.kind is TaxonNameKind.SPECIES and not result.subspecies:
+                    seen_species_names.add(scientific_name.lower())
+
             claim = TaxonClaim(
                 scientific_name=scientific_name,
                 # result.rank carries the suffix-inferred rank for bare
-                # suprageneric headings ("tribe"/"subfamily"); it is only
-                # ever set on GENUS-kind names.
+                # suprageneric headings ("tribe"/"subfamily") on GENUS-kind
+                # names, and "subspecies" for a SPECIES-kind trinomial
+                # (_NEW_SUBSPECIES_RE) -- an ordinary binomial leaves it
+                # None, defaulting to "species".
                 rank=(result.rank or "genus")
                 if result.kind is TaxonNameKind.GENUS
-                else "species",
+                else (result.rank or "species"),
                 authorship=result.authorship,
                 # "new species"/"sp. nov." headings carry no year of their
                 # own -- the document's own year applies directly, no
@@ -1047,8 +1196,15 @@ class TaxonExtractor:
 
             # A synonym listed inside another species' synonymy block isn't
             # its own account -- it has no Material Examined/Distribution
-            # of its own to scan for.
-            if claim.rank == "species" and not is_synonym:
+            # of its own to scan for. A subspecies account is structurally
+            # identical to a species one (its own synonymy list, type
+            # locality, etc.) and must be scanned the same way -- real
+            # bug: with this gated to "species" only, EVERY subspecies
+            # claim got mentions_venezuela=False unconditionally (the
+            # flags stayed unset, never even attempted), so none could
+            # ever reach venezuela_claims.csv or the Drupal export
+            # regardless of what its own account actually said.
+            if claim.rank in ("species", "subspecies") and not is_synonym:
                 claim.venezuela_reliability = current_reliability
                 _apply_venezuela_flags(claim, classified, i)
 
@@ -1136,7 +1292,7 @@ class TaxonExtractor:
             # the synonym's citation reopened the zone. Headings are
             # unaffected either way, since is_synonym is already always
             # False there by construction (see its own condition above).
-            if claim.rank == "species" and not is_synonym:
+            if claim.rank in ("species", "subspecies") and not is_synonym:
                 synonymy_zone_heading = scientific_name
 
             claims.append(claim)
@@ -1317,6 +1473,11 @@ def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int
         claim.described_from_venezuela = locality.strip().lower().startswith(
             "venezuela"
         )
+    else:
+        bare_match = _BARE_LOCALITY_RE.match(synonymy_text)
+        if bare_match:
+            claim.type_locality_text = bare_match.group(0).rstrip(".").strip()
+            claim.described_from_venezuela = True
 
     if material_text:
         claim.material_examined_text = material_text
@@ -1345,8 +1506,20 @@ def _build_scientific_name(result: ClassifiedName) -> str:
     # other claim in the corpus key on the plain "Genus species" binomial,
     # not "Genus (Subgenus) species". The original text (with subgenus) is
     # still preserved in the claim's evidence.
+    if result.genus and result.species and result.subspecies:
+        return f"{result.genus} {result.species} {result.subspecies}"
     if result.genus and result.species:
         return f"{result.genus} {result.species}"
     if result.genus:
         return result.genus
     return result.text
+
+
+def _binomial_name(result: ClassifiedName) -> str | None:
+    """The "Genus species" binomial for a trinomial result -- the parent
+    of a subspecies claim, per the arthropoda.net master vocabulary's own
+    convention (a Subspecies row's parent_term is the species, not the
+    bare genus)."""
+    if result.genus and result.species:
+        return f"{result.genus} {result.species}"
+    return None

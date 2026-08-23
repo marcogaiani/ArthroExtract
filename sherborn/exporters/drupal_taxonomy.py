@@ -29,6 +29,7 @@ _RANK_ORDER = {
     "tribe": 3,
     "genus": 4,
     "species": 5,
+    "subspecies": 6,
 }
 
 _RANK_DISPLAY = {
@@ -38,6 +39,7 @@ _RANK_DISPLAY = {
     "tribe": "Tribe",
     "genus": "Genus",
     "species": "Species",
+    "subspecies": "Subspecies",
 }
 
 

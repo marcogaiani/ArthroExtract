@@ -1,7 +1,12 @@
 from __future__ import annotations
 
-from sherborn.document.models import Document, Heading
-from sherborn.extractors.taxon import TaxonExtractor, TaxonHeadingClassifier, TaxonNameKind
+from sherborn.document.models import Document, Heading, Paragraph
+from sherborn.extractors.taxon import (
+    TaxonExtractor,
+    TaxonHeadingClassifier,
+    TaxonNameKind,
+    _apply_venezuela_flags,
+)
 
 
 def _claims_by_name(claims, name):
@@ -143,3 +148,206 @@ def test_title_without_iczn_suffix_is_not_seeded():
     assert _claims_by_name(claims, "Something") == []
     assert _claims_by_name(claims, "Otherword") == []
     assert _claims_by_name(claims, "Agamopus")[0].parent_name is None
+
+
+def test_bare_allcaps_heading_with_no_citation_is_not_a_taxon():
+    # Real bug found in 1970_Separata_182: front-matter noise like
+    # "## ZOOLOGISCHEN STAATSSAMMLUNG" (the journal's own name, part of a
+    # docling-duplicated title block) matched _ALLCAPS_SPECIES_RE as an
+    # INCOMPLETE species (its trailing author/year group was optional),
+    # which in turn triggered a bogus synthesized "new genus" claim for
+    # "Zoologischen". A bare all-caps two-word heading with nothing else
+    # on the line must not be treated as a taxon at all.
+    result = TaxonHeadingClassifier().classify(
+        "ZOOLOGISCHEN STAATSSAMMLUNG", is_heading=True
+    )
+
+    assert result.kind is TaxonNameKind.NOT_A_TAXON
+
+
+def test_allcaps_species_with_real_citation_still_matches():
+    result = TaxonHeadingClassifier().classify(
+        "ACANTHONYCHA COSTATIPENNIS JACOBY, 1904", is_heading=True
+    )
+
+    assert result.kind is TaxonNameKind.SPECIES
+    assert result.genus == "Acanthonycha"
+    assert result.species == "costatipennis"
+
+
+def test_bare_hyphen_is_not_a_species_epithet():
+    # Real bug found in 1975_Separata_189: a distribution-list fragment
+    # "Colombia - Venezuela", split by docling so only "Colombia -"
+    # reached its own node, matched as genus="Colombia" species="-" (a
+    # bare hyphen satisfied the old character class) and became a bogus
+    # synonym claim.
+    result = TaxonHeadingClassifier().classify("Colombia -", is_heading=True)
+
+    assert result.kind is TaxonNameKind.NOT_A_TAXON
+
+
+def test_implicit_genus_not_synthesized_from_incomplete_match():
+    # Even if some other bug lets a bare non-taxonomic heading through as
+    # an INCOMPLETE fragment, it must not manufacture a new-genus claim --
+    # that's a real Drupal-bound taxonomy term, not something to propose
+    # from a low-confidence guess.
+    document = Document(nodes=[Heading(level=2, text="Something Weird")])
+    claims = TaxonExtractor().extract(document)
+
+    assert _claims_by_name(claims, "Something") == []
+
+
+def test_leading_artifact_variants_are_stripped():
+    # The marginal-status glyph OCRs to a much wider variety of single
+    # characters than originally handled -- confirmed across
+    # 1975_Separata_189 and 1978_Separata_194 (digit with no period,
+    # lowercase x, and several typographic symbols distinct from the
+    # plain capital-letter/*/& case already covered).
+    cases = [
+        ("7 Heikertingeria seminigra", "Heikertingeria", "seminigra"),
+        ("× Heikertingeria sucrensis n. sp.", "Heikertingeria", "sucrensis"),
+        ("x Coroicona ahena n. sp.", "Coroicona", "ahena"),
+        ("‹ Coroicona coelia n. sp.", "Coroicona", "coelia"),
+        ("~ Diphaulaca wagneri", "Diphaulaca", "wagneri"),
+        ("+ Chalatenanganya frontalis", "Chalatenanganya", "frontalis"),
+    ]
+    classifier = TaxonHeadingClassifier()
+    for text, genus, species in cases:
+        result = classifier.classify(text, is_heading=True)
+        assert result.genus == genus, text
+        assert result.species == species, text
+
+    # A numbered French/German section heading ("I. Caracteres du...",
+    # "2. Habrophorini...") must NOT be mistaken for this glyph -- the
+    # digit-artifact form is only a bare digit with no period.
+    result = classifier.classify("2. Habrophorini triste", is_heading=True)
+    assert result.kind is not TaxonNameKind.SPECIES
+
+
+def test_html_entity_leading_artifact_is_stripped():
+    # "&lt;" unescapes to "<" before _LEADING_ARTIFACT_RE runs.
+    result = TaxonHeadingClassifier().classify(
+        "&lt; Monomacra sesquifasciata impulsa n. subsp.", is_heading=True
+    )
+
+    assert result.genus == "Monomacra"
+    assert result.subspecies == "impulsa"
+
+
+def test_trinomial_subspecies_is_recognized():
+    # Real gap: "Acanthonycha jacobyi cojedenya n. subsp." was completely
+    # invisible (docs/roadmap.md's "trinomial/subspecies support" item).
+    result = TaxonHeadingClassifier().classify(
+        "Acanthonycha jacobyi cojedenya n. subsp.", is_heading=True
+    )
+
+    assert result.kind is TaxonNameKind.SPECIES
+    assert result.rank == "subspecies"
+    assert result.genus == "Acanthonycha"
+    assert result.species == "jacobyi"
+    assert result.subspecies == "cojedenya"
+
+
+def test_subspecies_claim_parents_to_binomial_and_synthesizes_it():
+    # A subspecies never given its own species-level heading in the same
+    # document (the common case -- the paper only ever describes the
+    # subspecies) needs its binomial synthesized, the same way a
+    # genus-less species already gets its genus synthesized -- otherwise
+    # it's an orphan on export, per arthropoda.net's own convention that
+    # a Subspecies row's parent is the species, not the bare genus.
+    document = Document(
+        nodes=[Heading(level=2, text="Acanthonycha jacobyi cojedenya n. subsp.")]
+    )
+    claims = TaxonExtractor().extract(document)
+
+    genus = _claims_by_name(claims, "Acanthonycha")[0]
+    species = _claims_by_name(claims, "Acanthonycha jacobyi")[0]
+    subspecies = _claims_by_name(claims, "Acanthonycha jacobyi cojedenya")[0]
+
+    assert genus.rank == "genus"
+    assert species.rank == "species"
+    assert species.parent_name == "Acanthonycha"
+    assert subspecies.rank == "subspecies"
+    assert subspecies.parent_name == "Acanthonycha jacobyi"
+
+
+def test_subspecies_does_not_duplicate_an_existing_species_claim():
+    document = Document(
+        nodes=[
+            Heading(level=2, text="Acanthonycha jacobyi Author, 1950"),
+            Heading(level=2, text="Acanthonycha jacobyi cojedenya n. subsp."),
+        ]
+    )
+    claims = TaxonExtractor().extract(document)
+
+    assert len(_claims_by_name(claims, "Acanthonycha jacobyi")) == 1
+
+
+def test_subspecies_account_is_scanned_for_venezuela_evidence():
+    # Real bug found regenerating the full corpus: a subspecies account is
+    # structurally identical to a species one (its own type locality,
+    # material examined, etc.), but _apply_venezuela_flags was gated to
+    # rank == "species" only -- every subspecies claim got
+    # described_from_venezuela left unset (never even scanned), so NONE
+    # could ever reach venezuela_claims.csv or the Drupal export no
+    # matter what its account actually said.
+    document = Document(
+        nodes=[
+            Heading(level=2, text="Dinaltica bogotana bucalis n. subsp."),
+            Paragraph(text="Venezuela, Tachira: San Cristobal, 1000 m, 1965."),
+        ]
+    )
+    claims = TaxonExtractor().extract(document)
+
+    subspecies = _claims_by_name(claims, "Dinaltica bogotana bucalis")[0]
+    assert subspecies.described_from_venezuela is True
+
+
+def test_bare_venezuela_locality_with_no_label_is_detected():
+    # Real bug: 1970_Separata_181/1971_Separata_183/1975_Separata_189 (the
+    # whole Bechyné/Springlová de Bechyné Separata corpus) never use a
+    # "Type locality:" label at all -- the account's first sentence right
+    # after the heading IS the type locality, completely unlabeled. This
+    # left described_from_venezuela unset even for species plainly
+    # described from Venezuela, so venezuela_claims.csv came out empty.
+    document = Document(
+        nodes=[
+            Heading(level=2, text="Acallepitrix dissimulans n. sp."),
+            Paragraph(text="Venezuela, Monagas: Caripe, 12-IX-1965 (F. Fernandez Yepez)."),
+            Paragraph(text="Long. 2 mm."),
+        ]
+    )
+    classifier = TaxonHeadingClassifier()
+    classified = [
+        (node, classifier.classify(node.text, is_heading=isinstance(node, Heading)), node.text)
+        for node in document.nodes
+    ]
+
+    from sherborn.claims.models import TaxonClaim
+
+    claim = TaxonClaim(scientific_name="Acallepitrix dissimulans", rank="species")
+    _apply_venezuela_flags(claim, classified, 0)
+
+    assert claim.described_from_venezuela is True
+    assert claim.type_locality_text.startswith("Venezuela")
+
+
+def test_bare_locality_for_other_country_is_not_flagged():
+    document = Document(
+        nodes=[
+            Heading(level=2, text="Acallepitrix sulcatipennis n. sp."),
+            Paragraph(text="Bolivia : Yungas del Palmar, 2000 m, III-1956."),
+        ]
+    )
+    classifier = TaxonHeadingClassifier()
+    classified = [
+        (node, classifier.classify(node.text, is_heading=isinstance(node, Heading)), node.text)
+        for node in document.nodes
+    ]
+
+    from sherborn.claims.models import TaxonClaim
+
+    claim = TaxonClaim(scientific_name="Acallepitrix sulcatipennis", rank="species")
+    _apply_venezuela_flags(claim, classified, 0)
+
+    assert claim.described_from_venezuela is not True

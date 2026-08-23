@@ -205,6 +205,95 @@ through this list on real data.
       New test file `tests/test_taxon_extractor.py` (8 cases) — the
       first extractor tests in the repo; the extractor and gazetteer
       modules noted as untested just above are now partially covered.
+- [x] New 18-document Separata batch (1969-1978, Bechyné/Springlová de
+      Bechyné, different journals) converted and extracted; six real
+      classifier gaps found and fixed via Marco's manual review of the
+      output, on top of an earlier same-day pass (corrupted-text-layer
+      re-OCR via `--force-ocr`, "n. sp." marker support, an initial
+      `_ALLCAPS_SPECIES_RE`/`_LEADING_ARTIFACT_RE` for small-caps
+      typesetting and marginal OCR glyphs -- see `convert_new_pdfs.py`
+      and git history for that part):
+      - **`_ALLCAPS_SPECIES_RE` false positive** -- its trailing
+        author/year group was optional, so a bare two-all-caps-word
+        heading with nothing else on the line (front-matter noise like
+        "ZOOLOGISCHEN STAATSSAMMLUNG", a journal's own name, or a French
+        "INDICATION BIBLIOGRAPHIQUE" section heading) matched as an
+        INCOMPLETE species. Made the group mandatory -- every real match
+        this regex is actually reached for already carries some author
+        citation, so nothing legitimate was lost (confirmed against the
+        full corpus re-diff).
+      - **Implicit-genus-synthesis compounding that false positive** --
+        once a bogus INCOMPLETE species existed, `TaxonExtractor` (see
+        the ancestor-backfill entry above) synthesized a bogus "new
+        genus" claim from it too. Restricted synthesis to real
+        SPECIES-kind matches only, never INCOMPLETE fragments.
+      - **Bare-hyphen species epithet** -- `[a-zëïöäüÀ-ÿ\-]+` allowed a
+        species group to be satisfied by a lone "-", so a
+        docling-split distribution-list fragment ("Colombia -" from
+        "Colombia - Venezuela") matched as genus="Colombia"
+        species="-" and became a bogus synonym claim. Every species
+        character class in the file now requires a real leading letter.
+      - **`_LEADING_ARTIFACT_RE` too narrow** -- the OCR'd marginal status
+        glyph (see the original entry) turned out to render as a much
+        wider set of single characters than `[A-Z]`/`*`/`&`: a bare digit
+        with no period (distinct from a real numbered section heading
+        like "2. Habrophorini...", which keeps its period), a lowercase
+        letter, and several typographic symbols (×, ‹, ›, ·, ~, +, and
+        "<" from an unescaped "&lt;"). Nearly every heading in
+        `1975_Separata_189_docling.md` carried one of these, hiding
+        dozens of species. Widened the character class; the existing
+        "Genus species" lookahead remains the sole safety net.
+      - **No "Type locality:"-style label at all** -- the whole
+        Bechyné/Springlová de Bechyné corpus (French and Spanish alike)
+        states the type locality as the account's first sentence,
+        completely unlabeled ("Venezuela, Monagas: Caripe,
+        12-IX-1965..."), a third convention alongside the
+        labeled-section and inline-"Label:" ones already handled. Added
+        `_BARE_LOCALITY_RE` as a fallback in `_apply_venezuela_flags`
+        when the labeled regex finds nothing, anchored to the literal
+        word "Venezuela" at the very start of the block. This alone took
+        several documents' `venezuela_claims.csv` from completely empty
+        to correct.
+      - **Trinomial/subspecies support** (the "still open" roadmap item
+        from Phase 1) -- added `_NEW_SUBSPECIES_RE` for the
+        "Genus species subspecies n. subsp./nov. subsp." shape, a
+        `rank="subspecies"` on `TaxonClaim`, and ancestor synthesis for a
+        subspecies whose binomial has no claim of its own (parented to
+        the species, not the bare genus, matching the arthropoda.net
+        master vocabulary's own convention -- see
+        `sherborn/taxonomy/parent_guid_resolver.py`). `drupal_taxonomy.py`'s
+        `_RANK_ORDER`/`_RANK_DISPLAY` gained a "subspecies" entry.
+        Deliberately does NOT handle the corpus's OTHER subspecies
+        convention -- an abbreviated-genus trinomial embedded inside a
+        numbered bullet-list item rather than its own heading (e.g. "*
+        1. H. avila selene: ...") -- that needs bullet-list-aware parsing
+        and abbreviated-genus expansion, a materially bigger feature;
+        left as a known, documented gap.
+      - **Subspecies claims never scanned for Venezuela evidence** --
+        found only after the above went in and zero subspecies rows
+        showed up in any `_venezuela_claims.csv` or the Drupal export:
+        `_apply_venezuela_flags`'s call site was gated to
+        `claim.rank == "species"`, so `mentions_venezuela` stayed False
+        for every subspecies unconditionally, no matter what its account
+        said. Gated to `("species", "subspecies")` instead.
+      Net effect on the full 28-document corpus (10 original + 18
+      Separata): re-diffed every document's claim set per this file's
+      own working-principle above. All 10 original documents unchanged
+      except `Canejoetal2026AnewspeciesofTenagobia`, which lost exactly
+      one row (a low-confidence synthesized "Ranatra" genus claim for an
+      INCOMPLETE, non-Venezuela Madagascar mention -- confirmed inert,
+      not a real loss). The Separata batch gained dozens of species and
+      subspecies claims and went from effectively zero Venezuela records
+      across 18 documents to real, correct ones; the Drupal taxonomy
+      export grew to 207 rows (163 species, 33 genera, 6 subspecies, 3
+      subfamilies, 2 families) with zero unresolved `guid_parent` gaps.
+      Two of the specific species Marco flagged (`Coroicona ahena`,
+      `Dinaltica saucipes`) are still missing from `venezuela_claims.csv`
+      -- traced to genuine OCR corruption on those two pages (the text
+      after their headings never cleanly states "Venezuela" at all,
+      unlike every other account checked), a data-quality problem, not a
+      classifier gap. `tests/test_taxon_extractor.py` grew from 8 to 20
+      cases.
 - [x] Test coverage — `tests/test_ancestry.py`, `tests/test_drupal_bibliography.py`,
       and `tests/test_drupal_taxonomy.py` (24 cases total) are the first
       tests in the repo; `pytest` had to be installed into `.venv` to run
