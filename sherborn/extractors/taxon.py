@@ -533,6 +533,7 @@ _TYPE_LOCALITY_RE = re.compile(
 # same-shaped sentence for any OTHER country is correctly left alone by
 # this fallback, since only Venezuela-relevance is being detected here.
 _BARE_LOCALITY_RE = re.compile(r"^Venezuela\b[^.]*\.")
+_UNLABELED_LOCALITY_RE = re.compile(r"^VENEZUELA\b")
 
 
 # "Belostoma zecai Stefanello, new species" / "... Stefanello sp. nov."
@@ -1181,9 +1182,19 @@ class TaxonExtractor:
                 )
             )
 
-            if self._gazetteer is not None and result.kind in (
-                TaxonNameKind.GENUS,
-                TaxonNameKind.SPECIES,
+            # A bare "Genus species" Heading with no author/year on the
+            # line (monograph convention: author/year/citation sits in the
+            # next paragraph) is INCOMPLETE but still a real binomial, so
+            # it gets a gazetteer lookup too -- otherwise it can never be
+            # matched as known/new. Its confidence stays 0.4.
+            if self._gazetteer is not None and (
+                result.kind in (TaxonNameKind.GENUS, TaxonNameKind.SPECIES)
+                or (
+                    result.kind is TaxonNameKind.INCOMPLETE
+                    and isinstance(node, Heading)
+                    and result.genus
+                    and result.species
+                )
             ):
                 lookup = self._gazetteer.lookup(scientific_name, claim.rank)
                 claim.gazetteer_status = lookup.status.name.lower()
@@ -1452,10 +1463,21 @@ def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int
                     section_texts.setdefault(current_section, []).append(remainder)
                 continue
 
+        # Unlabeled locality paragraph (monograph convention, e.g. the
+        # Bechynés' 1997 Venezuelan Chrysomelidae book): after the
+        # description, a paragraph opening with the all-caps country word
+        # "VENEZUELA, Estado: localidad, date (collector)" with no
+        # "Material examinado" label. Only reclassified out of the default
+        # synonymy section, and only for the literal upper-case form, so
+        # ordinary prose mentions never qualify.
+        if current_section == "synonymy" and _UNLABELED_LOCALITY_RE.match(collapsed):
+            section_texts.setdefault("material_examined", []).append(text)
+            continue
+
         if text:
             section_texts.setdefault(current_section, []).append(text)
 
-    synonymy_text = " ".join(section_texts.get("synonymy", []))
+    synonymy_text =" ".join(section_texts.get("synonymy", []))
     if synonymy_text:
         claim.synonymy_text = synonymy_text
     material_text = " ".join(section_texts.get("material_examined", []))

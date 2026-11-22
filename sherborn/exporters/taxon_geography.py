@@ -63,8 +63,15 @@ def build_taxon_geography_rows(
 
     for claim_row in venezuela_claim_rows:
         confidence = claim_row.get("confidence")
-        if confidence and float(confidence) != 1.0:
-            continue  # INCOMPLETE fragment, not a real species name.
+        if (
+            confidence
+            and float(confidence) != 1.0
+            and not claim_row.get("gazetteer_status")
+        ):
+            # INCOMPLETE fragment, not a real species name. A low-confidence
+            # claim that did get a gazetteer lookup is a bare "Genus species"
+            # heading (author on the next line) -- a real name, kept.
+            continue
 
         scientific_name = claim_row.get("scientific_name", "").strip()
         if not scientific_name:
@@ -79,6 +86,13 @@ def build_taxon_geography_rows(
             continue  # nothing for a human to resolve into a region/geo from.
 
         countries = find_countries(claim_row.get("distribution_text", ""))
+        if not countries and "True" in (
+            claim_row.get("material_examined_venezuela"),
+            claim_row.get("described_from_venezuela"),
+        ):
+            # Locality-list monographs give only "VENEZUELA, Estado: ..." in
+            # material examined / type locality, no country-range prose.
+            countries = ["Venezuela"]
         regions = countries or [""]  # fall back to one blank-region review row.
 
         for region in regions:
