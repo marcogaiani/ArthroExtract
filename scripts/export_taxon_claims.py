@@ -10,6 +10,7 @@ from sherborn.extractors.candidate_references import CandidateReferenceExtractor
 from sherborn.taxonomy.gazetteer import TaxonGazetteer
 from sherborn.bibliography.extractor import extract_doi, parse_citation_line
 from sherborn.exporters.bibtex import build_bibtex_entry
+from sherborn.bibliography.metadata_override import load_document_metadata
 
 FIELDNAMES = [
     "scientific_name",
@@ -167,6 +168,7 @@ def main() -> None:
         citation=citation,
         keywords=keywords,
         fallback_key=output_prefix.name,
+        override=load_document_metadata().get(output_prefix.name),
     )
     bibtex_path = output_prefix.with_name(output_prefix.name + ".bib")
     bibtex_path.write_text(bibtex_entry, encoding="utf-8")

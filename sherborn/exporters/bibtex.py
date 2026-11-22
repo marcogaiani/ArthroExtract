@@ -82,6 +82,7 @@ def build_bibtex_entry(
     keywords: list[str],
     fallback_key: str,
     use_network: bool = True,
+    override: dict | None = None,
 ) -> str:
     """
     Build one BibTeX entry for a document, with a `keywords` field listing
@@ -95,9 +96,35 @@ def build_bibtex_entry(
     parse_citation_line()'s fields when there's no DOI, the fetch fails,
     or use_network is False.
     """
+    override = override or {}
+    doi = override.get("doi") or doi
     if doi and use_network:
         fetched = fetch_bibtex_from_doi(doi)
         if fetched:
             return _inject_keywords(fetched, keywords)
 
+    if override.get("authors") and override.get("year") and override.get("title"):
+        return _build_override_entry(override, doi, keywords)
+
     return _build_fallback_entry(doi, citation, keywords, fallback_key)
+
+
+def _build_override_entry(override: dict, doi: str | None, keywords: list[str]) -> str:
+    """Entry from manually supplied metadata (data/metadata/document_metadata.csv).
+    `authors` is already BibTeX-style ("Surname, Given and ...")."""
+    first_surname = override["authors"].split(",")[0].split(" and ")[0].strip()
+    key = re.sub(r"[^\w]", "", first_surname) + override["year"]
+    fields = [
+        ("author", override["authors"]),
+        ("title", override["title"]),
+        ("journal", override.get("journal")),
+        ("year", override["year"]),
+        ("volume", override.get("volume")),
+        ("pages", override.get("pages")),
+        ("doi", doi),
+        ("keywords", ", ".join(keywords)),
+    ]
+    lines = [f"@article{{{key},"]
+    lines += [f"  {name} = {{{value}}}," for name, value in fields if value]
+    lines.append("}")
+    return "\n".join(lines) + "\n"

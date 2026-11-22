@@ -299,6 +299,17 @@ through this list on real data.
       tests in the repo; `pytest` had to be installed into `.venv` to run
       them (it wasn't, despite being pinned in `requirements.txt`).
       Extractor and gazetteer modules are still untested.
+- [x] Manual bibliographic metadata sidecar (`data/metadata/document_metadata.csv`,
+      `sherborn/bibliography/metadata_override.py`) — the 18 Separata reprints
+      (1969-78) have no DOI, so their `.bib` had only keywords, no title/year;
+      the bibliography, references and geography exports silently dropped them.
+      `export_taxon_claims.py` now looks up each document by output prefix and
+      `build_bibtex_entry(override=...)` builds a full entry from it. Rows are
+      drafted from each paper's own heading text with `verified=no`: journal/
+      volume/pages are blank where the extracted text doesn't show them.
+      `12-Morales-3241` and `cPcNLPnxTj3SNpMvfLBSvWb` (Antiteuchus) still need
+      year/journal filled in. Net effect: taxon_references 167 -> 305 rows,
+      geography 808 -> 844, taxonomy 207 rows.
 - **Separately noticed, not yet fixed:** `TaxonClaim.venezuela_reliability`
       defaults to `"confirmed"` for every species claim regardless of
       whether that claim mentions Venezuela at all (`current_reliability
