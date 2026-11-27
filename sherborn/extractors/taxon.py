@@ -9,6 +9,7 @@ from sherborn.claims.models import Evidence, TaxonClaim
 from sherborn.document.models import BulletList, Document, Heading, Paragraph
 from sherborn.taxonomy.gazetteer import GazetteerMatchStatus, TaxonGazetteer
 from sherborn.bibliography.document_roles import classify_document_roles
+from sherborn.taxonomy.countries import closing_country_range
 
 
 class TaxonNameKind(Enum):
@@ -623,7 +624,7 @@ _NEW_SUBSPECIES_RE = re.compile(
 # s. lat.". Real gap in the Bechyne 1997 volumes. Both notes only ever mark
 # an account's own opening line, so a line ending in one is never a synonym.
 _ACCOUNT_NOTE_RE = re.compile(
-    r"\s*(?:\(\s*(?P<comb>(?:n\.|nov\.)\s*comb\.?|nov\.\s*emend\.?)\s*\)"
+    r"\s*(?:\(\s*(?P<comb>(?:n[.,]|nov\.)\s*comb\.?|nov\.\s*emend\.?)\s*\)"
     r"|(?P<lato>s\.\s*lat\.?))$"
 )
 
@@ -646,6 +647,21 @@ _UNMARKED_TRINOMIAL_RE = re.compile(
     r"^(?P<genus>[A-Z][a-z\u00eb\u00ef\u00f6\u00e4\u00fc]+)"
     r"\s+(?P<species>[a-z\u00eb\u00ef\u00f6\u00e4\u00fc\u00f1\-]{3,})"
     r"\s+(?P<subspecies>[a-z\u00eb\u00ef\u00f6\u00e4\u00fc\u00f1\-]{3,})$"
+)
+
+
+# A hand-drawn cross beside a heading on an annotated copy is OCR'd as a
+# lone symbol after the status marker ("n. sp. X", "(n. comb.) ^"). Only
+# stripped directly after such a marker.
+_PEN_MARK_RE = re.compile(
+    r"(?P<marker>(?:comb\.?\s*\)|(?:sp|subsp)\.?))\s+[Xx<>^\u2039\u203a\u00d7*]$"
+)
+
+# A new nominate subspecies marked "n. sp." ("virginia virginia n. sp.").
+_NEW_NOMINATE_RE = re.compile(
+    r"^(?P<genus>[A-Z][a-z\u00eb\u00ef\u00f6\u00e4\u00fc]+)"
+    r"\s+(?P<species>[a-z\u00eb\u00ef\u00f6\u00e4\u00fc\u00f1\-]{3,})"
+    r"\s+(?P<subspecies>(?P=species)),?\s+(?i:n\.\s*sp\.?|sp\.\s*nov\.?)$"
 )
 
 
@@ -789,7 +805,7 @@ class TaxonHeadingClassifier:
 
         # Fallbacks, only for lines nothing above recognized.
         text = result.text
-        line = re.sub(r"\s+", " ", text)
+        line = _PEN_MARK_RE.sub(r"\g<marker>", re.sub(r"\s+", " ", text))
         if is_heading:
             line = _TRAILING_FOOTNOTE_RE.sub("", line)
         note = _ACCOUNT_NOTE_RE.search(line)
@@ -826,7 +842,8 @@ class TaxonHeadingClassifier:
         """An unmarked trinomial candidate -- the caller decides whether the
         document gives enough context to trust it."""
         text = html.unescape(raw_text).strip()
-        line = _TRAILING_FOOTNOTE_RE.sub("", re.sub(r"\s+", " ", text))
+        line = _PEN_MARK_RE.sub(r"\g<marker>", re.sub(r"\s+", " ", text))
+        line = _TRAILING_FOOTNOTE_RE.sub("", line)
         note = _ACCOUNT_NOTE_RE.search(line)
         if note:
             line = line[: note.start()]
@@ -848,6 +865,7 @@ class TaxonHeadingClassifier:
         text = _LIGATURE_SPLIT_RE.sub(r"\1", text)
         text = _LEADING_ARTIFACT_RE.sub("", text)
         normalized = re.sub(r"\s+", " ", text)
+        normalized = _PEN_MARK_RE.sub(r"\g<marker>", normalized)
 
         if normalized.lower() in KNOWN_SECTION_LABELS:
             return ClassifiedName(TaxonNameKind.NOT_A_TAXON, text)
@@ -895,6 +913,19 @@ class TaxonHeadingClassifier:
             # Author/year with no attached name -- other half of a species
             # heading split by a page-break artifact.
             return ClassifiedName(TaxonNameKind.INCOMPLETE, text)
+
+        nominate_match = _NEW_NOMINATE_RE.match(normalized)
+        if nominate_match:
+            return ClassifiedName(
+                kind=TaxonNameKind.SPECIES,
+                text=text,
+                rank="subspecies",
+                genus=nominate_match.group("genus"),
+                species=nominate_match.group("species"),
+                subspecies=nominate_match.group("subspecies"),
+                original_combination=True,
+                is_new_species=True,
+            )
 
         new_species_match = _NEW_SPECIES_RE.match(normalized)
         if new_species_match:
@@ -1037,7 +1068,10 @@ class TaxonExtractor:
             if r is not None and r.genus and r.species
         }
         for i, (node, result, text) in enumerate(classified):
-            if not isinstance(node, Heading):
+            # A Paragraph qualifies only when it ends in a status note.
+            if not isinstance(node, Heading) and not _ACCOUNT_NOTE_RE.search(
+                _PEN_MARK_RE.sub(r"\g<marker>", re.sub(r"\s+", " ", text).strip())
+            ):
                 continue
             if result is None or result.kind is not TaxonNameKind.NOT_A_TAXON:
                 continue
@@ -1685,6 +1719,12 @@ def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int
         if current_section == "synonymy" and _UNLABELED_LOCALITY_RE.match(collapsed):
             section_texts.setdefault("material_examined", []).append(text)
             continue
+
+        if current_section == "synonymy":
+            country_range = closing_country_range(collapsed)
+            if country_range:
+                section_texts.setdefault("distribution", []).append(country_range)
+                continue
 
         if text:
             section_texts.setdefault(current_section, []).append(text)

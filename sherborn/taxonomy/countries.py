@@ -64,6 +64,24 @@ _COUNTRY_RE = re.compile(
 )
 
 
+# A bare range list closing a short account: "Colombia - Venezuela.",
+# "... anteriormente. Colombia. - Venezuela: Zulia."
+_COUNTRY = _COUNTRY_RE.pattern
+_RANGE_ITEM = _COUNTRY + r"(?::\s*[^\W\d_][\w ,]*?)?"
+_CLOSING_RANGE_RE = re.compile(
+    r"(?:^|\.\s+)(?P<range>" + _RANGE_ITEM
+    + r"(?:\s*\.?\s*[-\u2013]\s*" + _RANGE_ITEM + r")*)\s*\.$",
+    re.IGNORECASE,
+)
+
+
+def closing_country_range(text: str) -> str | None:
+    """The dash-separated country list that is the whole of `text`, or its
+    last sentence; None when it ends in anything else."""
+    match = _CLOSING_RANGE_RE.search(text)
+    return match.group("range") if match else None
+
+
 def find_countries(text: str) -> list[str]:
     """
     Every known country mentioned in `text`, canonical-spelling and

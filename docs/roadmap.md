@@ -871,6 +871,13 @@ the full corpus afterward per established practice.
   footnote).
 
 **Fixed after review:**
+- 1985_Separata_198 (Aphthonini): pen crosses after "n. sp."/"(n. comb.)",
+  nominate subspecies marked "n. sp.", trinomial combinations on Paragraph
+  nodes, and closing country ranges ("Colombia - Venezuela.") are now read.
+  *Lupraea biferestrata* (figure caption) and *L. fulviocollis* are misprints,
+  now in the corrections file. The "Venezuela." line under *Brasilaphthona
+  lineolata* (p. 163) was lost in conversion and restored by hand in the
+  Markdown; reconverting with `--overwrite` would drop it again.
 - Marco's rule: a species inherits a Venezuela record from any of its
   subspecies in the same document (not from synonyms or refuted records).
   The claim lists them in `subspecies_venezuela`; its own evidence flags stay

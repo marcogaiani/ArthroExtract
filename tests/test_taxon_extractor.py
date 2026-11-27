@@ -470,3 +470,41 @@ def test_species_inherits_venezuela_record_from_its_subspecies():
     assert species.document_roles == ["record"]
     assert not species.material_examined_venezuela
     assert claims["Diabrotica speciosa"].subspecies_venezuela == []
+
+
+def test_pen_marks_after_status_markers_are_ignored():
+    classify = TaxonHeadingClassifier().classify
+    new = classify("Genaphthona pryscilla n. sp. X", is_heading=True)
+    comb = classify("Genaphthona coelestina (n. comb.) ^")
+
+    assert new.species == "pryscilla" and new.is_new_species
+    assert comb.species == "coelestina" and comb.opens_account
+
+
+def test_new_nominate_subspecies_and_paragraph_trinomial_combination():
+    document = Document(
+        nodes=[
+            Paragraph(text="Genaphthona lioptera lioptera (n, comb.) X"),
+            Heading(level=2, text="Brasilaphthona virginia virginia n. sp."),
+        ]
+    )
+    names = {c.scientific_name for c in TaxonExtractor().extract(document)}
+
+    assert "Genaphthona lioptera lioptera" in names
+    assert "Brasilaphthona virginia virginia" in names
+
+
+def test_closing_country_range_counts_as_distribution():
+    document = Document(
+        nodes=[
+            Heading(level=2, text="Brasilaphthona frontalis (n. comb.)"),
+            Paragraph(text="Aphthona frontalis Harold, 1876, Col. Hefte 15, p. 22."),
+            Paragraph(text="Colombia - Venezuela."),
+        ]
+    )
+    claim = _claims_by_name(
+        TaxonExtractor().extract(document), "Brasilaphthona frontalis"
+    )[0]
+
+    assert claim.broad_distribution_venezuela
+    assert claim.distribution_text == "Colombia - Venezuela"
