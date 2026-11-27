@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from docling.datamodel.base_models import InputFormat
-from docling.datamodel.pipeline_options import PdfPipelineOptions
+from docling.datamodel.pipeline_options import OcrMacOptions, PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 
 # Surfaces docling's own internal progress logs (page processing, model
@@ -82,8 +82,8 @@ def _convert_with_heartbeat(converter: DocumentConverter, pdf: Path):
     return result
 
 
-def _build_converter(*, force_ocr: bool) -> DocumentConverter:
-    if not force_ocr:
+def _build_converter(*, force_ocr: bool, vision: bool = False) -> DocumentConverter:
+    if not (force_ocr or vision):
         return DocumentConverter()
 
     # Some scanned "Separata"/offprint PDFs (old reprints digitized decades
@@ -104,6 +104,11 @@ def _build_converter(*, force_ocr: bool) -> DocumentConverter:
     # already known/suspected to have a corrupted embedded layer.
     options = PdfPipelineOptions()
     options.do_ocr = True
+    if vision:
+        # Apple Vision (macOS only). Verified on the Libro Azul scans, whose
+        # old Acrobat "Paper Capture" text layer garbled species names
+        # ("Diabrctica baheala" for "Diabrotica balteata").
+        options.ocr_options = OcrMacOptions(lang=["es-ES", "en-US"])
     options.ocr_options.force_full_page_ocr = True
     return DocumentConverter(
         format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
@@ -129,6 +134,14 @@ def main() -> None:
             "Discard any embedded text layer and re-OCR every page from "
             "the image instead. Use for documents with a known-corrupted "
             "embedded text layer -- see comment in _build_converter."
+        ),
+    )
+    parser.add_argument(
+        "--vision",
+        action="store_true",
+        help=(
+            "Re-OCR every page with Apple Vision (macOS only, Spanish and "
+            "English). Implies --force-ocr."
         ),
     )
     parser.add_argument(
@@ -167,7 +180,7 @@ def main() -> None:
         print(f"Nothing new -- all {len(pdfs)} PDF(s) already converted. Pass --overwrite to redo them.")
         return
 
-    converter = _build_converter(force_ocr=args.force_ocr)
+    converter = _build_converter(force_ocr=args.force_ocr, vision=args.vision)
     for i, pdf in enumerate(to_convert, start=1):
         output_path = OUTPUT_DIR / f"{pdf.stem}_docling.md"
         print(f"[{i}/{len(to_convert)}] Converting {pdf.name} -> {output_path.name}")

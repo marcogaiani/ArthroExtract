@@ -848,6 +848,32 @@ Antiteuchus block-scan bugs earlier this project already burned time on.
 Deferred pending Marco's priority call; do not attempt without re-diffing
 the full corpus afterward per established practice.
 
+## Libro Azul re-OCR and monograph heading fixes (2026-11-27)
+
+- The 1997 Bechyne volumes carried an old Acrobat "Paper Capture" text layer
+  that garbled names ("Diabrctica baheala" for "Diabrotica balteata").
+  Re-converted with Apple Vision (`convert_new_pdfs.py --vision --overwrite`,
+  macOS only, about 7 minutes for both).
+- Extractor: "n. sp." lines on Paragraph nodes are no longer filed as
+  synonyms; "(nov. comb.)", "s. lat.", yearless "(Author)", nominate and
+  context-supported trinomials, and footnote-marked headings now produce
+  claims; "Sociedad ... 1997-1999" is no longer a genus.
+- Re-diffed all 30 documents (28 archived + 2). Archived documents gained
+  many previously invisible headings, mostly in 1970_Separata_182.
+- Claims, old text and extractor -> new: Parte I 167 -> 279, Parte II
+  43 -> 109. Not all verified against the pages.
+
+**Still open:**
+- A species with a "s. lat." heading is not flagged for Venezuela when all
+  localities sit under its subspecies. Needs a decision on propagation.
+- Accounts whose locality text lacks the word "VENEZUELA" are missed:
+  *Neobrotica flavipes* (omitted in print) and *Cyrsylus santoensis* (word
+  garbled by OCR). Supports the locality gazetteer idea.
+- *Maecolaspis lebasiformis* is still filed as a synonym (bare name after a
+  footnote).
+- Possible name variants to check against the pages before import:
+  *Allocolapis* / *Allocolaspis*, *Gynandrobotica* / *Gynandrobrotica*.
+
 ## Phase 2 — Additional document sources
 
 Deferred until Phase 1 runs reliably end-to-end. All sources are meant to

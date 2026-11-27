@@ -618,6 +618,37 @@ _NEW_SUBSPECIES_RE = re.compile(
     + _TRAILING_FIGURE_RE + r"$"
 )
 
+# Monograph account headings that carry a status note after the name and
+# no author/year: "Brachypnoea humeralis (nov. comb.)", "Maecolaspis lebasi
+# s. lat.". Real gap in the Bechyne 1997 volumes. Both notes only ever mark
+# an account's own opening line, so a line ending in one is never a synonym.
+_ACCOUNT_NOTE_RE = re.compile(
+    r"\s*(?:\(\s*(?P<comb>(?:n\.|nov\.)\s*comb\.?|nov\.\s*emend\.?)\s*\)"
+    r"|(?P<lato>s\.\s*lat\.?))$"
+)
+
+# Footnote markers OCR glues to the end of a heading ("uniformis'\u00b04").
+_TRAILING_FOOTNOTE_RE = re.compile(r"""(?<=[^\W\d_])["'\u201d\u00b0*]+\d*\.?$""")
+
+# "Platyphora pura (Stal)" / "Calligrapha simillima Stal" -- author with no
+# year. Headings only: any short capitalized line could look like this.
+_YEARLESS_AUTHOR_RE = re.compile(
+    r"^(?P<genus>[A-Z][a-z\u00eb\u00ef\u00f6\u00e4\u00fc]+)"
+    r"\s+(?P<species>[a-z\u00eb\u00ef\u00f6\u00e4\u00fc\u00f1][a-z\u00eb\u00ef\u00f6\u00e4\u00fc\u00f1\-]{2,})"
+    r"\s+(?:\(\s*(?P<paren_author>[A-Z][^\W\d_]+)\s*\)|(?P<author>[A-Z][^\W\d_]+))$"
+)
+
+# Trinomial with no "n. subsp." marker ("Brachypnoea atra atra"). Only
+# trusted by TaxonExtractor when the epithet is repeated (nominate form) or
+# the binomial has its own account in the same document -- three words alone
+# are far too common in ordinary headings.
+_UNMARKED_TRINOMIAL_RE = re.compile(
+    r"^(?P<genus>[A-Z][a-z\u00eb\u00ef\u00f6\u00e4\u00fc]+)"
+    r"\s+(?P<species>[a-z\u00eb\u00ef\u00f6\u00e4\u00fc\u00f1\-]{3,})"
+    r"\s+(?P<subspecies>[a-z\u00eb\u00ef\u00f6\u00e4\u00fc\u00f1\-]{3,})$"
+)
+
+
 @dataclass(slots=True)
 class ClassifiedName:
     kind: TaxonNameKind
@@ -651,6 +682,10 @@ class ClassifiedName:
     # a much more reliable signal that THIS document is the original
     # description than year/author matching against document metadata.
     is_new_species: bool = False
+    # True when the line carries a status note ("nov. comb.", "s. lat.") or
+    # is a recognized subspecies account: it starts its own account even on a
+    # Paragraph node, so it is never a synonym and ends the previous block.
+    opens_account: bool = False
 
 
 def _titlecase_taxon(word: str | None) -> str | None:
@@ -748,6 +783,67 @@ class TaxonHeadingClassifier:
     """
 
     def classify(self, raw_text: str, *, is_heading: bool = False) -> ClassifiedName:
+        result = self._classify_name(raw_text, is_heading=is_heading)
+        if result.kind is not TaxonNameKind.NOT_A_TAXON:
+            return result
+
+        # Fallbacks, only for lines nothing above recognized.
+        text = result.text
+        line = re.sub(r"\s+", " ", text)
+        if is_heading:
+            line = _TRAILING_FOOTNOTE_RE.sub("", line)
+        note = _ACCOUNT_NOTE_RE.search(line)
+        if note:
+            line = line[: note.start()]
+        if line != re.sub(r"\s+", " ", text):
+            inner = self._classify_name(line, is_heading=is_heading)
+            if inner.genus and inner.species:
+                inner.text = text
+                if note:
+                    inner.opens_account = True
+                    if note.group("comb") and "comb" in note.group("comb"):
+                        inner.kind = TaxonNameKind.SPECIES
+                        inner.original_combination = False
+                return inner
+
+        if is_heading:
+            author_match = _YEARLESS_AUTHOR_RE.match(line)
+            # "Materials and Methods" / "Results and Discussion" share the
+            # shape; a conjunction is never a species epithet.
+            if author_match and author_match.group("species") not in ("and", "und"):
+                paren = author_match.group("paren_author")
+                return ClassifiedName(
+                    kind=TaxonNameKind.SPECIES,
+                    text=text,
+                    genus=author_match.group("genus"),
+                    species=author_match.group("species"),
+                    authorship=paren or author_match.group("author"),
+                    original_combination=paren is None,
+                )
+        return result
+
+    def classify_trinomial(self, raw_text: str) -> ClassifiedName | None:
+        """An unmarked trinomial candidate -- the caller decides whether the
+        document gives enough context to trust it."""
+        text = html.unescape(raw_text).strip()
+        line = _TRAILING_FOOTNOTE_RE.sub("", re.sub(r"\s+", " ", text))
+        note = _ACCOUNT_NOTE_RE.search(line)
+        if note:
+            line = line[: note.start()]
+        match = _UNMARKED_TRINOMIAL_RE.match(line)
+        if not match:
+            return None
+        return ClassifiedName(
+            kind=TaxonNameKind.SPECIES,
+            text=text,
+            rank="subspecies",
+            genus=match.group("genus"),
+            species=match.group("species"),
+            subspecies=match.group("subspecies"),
+            opens_account=True,
+        )
+
+    def _classify_name(self, raw_text: str, *, is_heading: bool) -> ClassifiedName:
         text = html.unescape(raw_text).strip()
         text = _LIGATURE_SPLIT_RE.sub(r"\1", text)
         text = _LEADING_ARTIFACT_RE.sub("", text)
@@ -770,7 +866,9 @@ class TaxonHeadingClassifier:
         # Headings only -- reference-list entries share this exact shape.
         if is_heading:
             bare_match = _BARE_SUPRASPECIFIC_RE.match(normalized)
-            if bare_match:
+            # A year range is a term of office or a date span, not an
+            # authorship ("Sociedad Venezolana ... Directiva 1997-1999").
+            if bare_match and not re.search(r"\d{4}\s*[-\u2013]\s*\d{4}$", normalized):
                 name = bare_match.group("name")
                 return ClassifiedName(
                     kind=TaxonNameKind.GENUS,
@@ -928,6 +1026,26 @@ class TaxonExtractor:
         self._document_year = document_year
         self._title_suprageneric_seed = _suprageneric_from_title(document_title or "")
 
+    def _resolve_trinomials(self, classified: list) -> None:
+        """Upgrade unmarked trinomial headings in place, so they get claims
+        and also end the preceding account's block scan."""
+        binomials = {
+            (r.genus, r.species)
+            for _, r, _ in classified
+            if r is not None and r.genus and r.species
+        }
+        for i, (node, result, text) in enumerate(classified):
+            if not isinstance(node, Heading):
+                continue
+            if result is None or result.kind is not TaxonNameKind.NOT_A_TAXON:
+                continue
+            candidate = self._classifier.classify_trinomial(text)
+            if candidate and (
+                candidate.species == candidate.subspecies
+                or (candidate.genus, candidate.species) in binomials
+            ):
+                classified[i] = (node, candidate, text)
+
     def extract(self, document: Document) -> list[TaxonClaim]:
         # Pass 1: classify every Heading/Paragraph/BulletList node up front,
         # so block boundaries (next taxon name) can be found by lookahead.
@@ -949,6 +1067,8 @@ class TaxonExtractor:
                     text,
                 )
             )
+
+        self._resolve_trinomials(classified)
 
         claims: list[TaxonClaim] = []
         current_genus: str | None = None
@@ -1034,6 +1154,7 @@ class TaxonExtractor:
             if (
                 synonymy_zone_heading is not None
                 and not isinstance(node, Heading)
+                and not result.opens_account
                 and scientific_name == synonymy_zone_heading
             ):
                 continue
@@ -1043,9 +1164,14 @@ class TaxonExtractor:
                 TaxonNameKind.SPECIES,
             ) else 0.4  # INCOMPLETE: flagged low, needs manual review
 
+            # A "n. sp."/"nov. comb."/"s. lat." line announces its own
+            # account. Real bug: docling leaves many of these as Paragraphs,
+            # so new species were filed as synonyms of the species above.
             is_synonym = (
                 synonymy_zone_heading is not None
                 and not isinstance(node, Heading)
+                and not result.is_new_species
+                and not result.opens_account
                 and scientific_name != synonymy_zone_heading
             )
 
@@ -1148,7 +1274,9 @@ class TaxonExtractor:
                     )
                     seen_genus_names.add(result.genus.lower())
 
-                if result.kind is TaxonNameKind.SPECIES and not result.subspecies:
+                if (
+                    result.kind is TaxonNameKind.SPECIES or result.opens_account
+                ) and not result.subspecies:
                     seen_species_names.add(scientific_name.lower())
 
             claim = TaxonClaim(
@@ -1191,7 +1319,7 @@ class TaxonExtractor:
                 result.kind in (TaxonNameKind.GENUS, TaxonNameKind.SPECIES)
                 or (
                     result.kind is TaxonNameKind.INCOMPLETE
-                    and isinstance(node, Heading)
+                    and (isinstance(node, Heading) or result.opens_account)
                     and result.genus
                     and result.species
                 )
@@ -1308,7 +1436,22 @@ class TaxonExtractor:
 
             claims.append(claim)
 
-        return claims
+        # A species synthesized from a subspecies line is redundant when its
+        # own account turns up later (reading order is not guaranteed).
+        accounts = {
+            c.scientific_name
+            for c in claims
+            if c.rank == "species" and c.extractor == "TaxonExtractor"
+        }
+        return [
+            c
+            for c in claims
+            if not (
+                c.rank == "species"
+                and c.extractor == "TaxonExtractor.implicit_ancestor"
+                and c.scientific_name in accounts
+            )
+        ]
 
 
 def _build_implicit_ancestor_claim(
@@ -1399,6 +1542,7 @@ def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int
     for node, result, text in classified[start_index + 1:]:
         if result is not None and (
             result.kind in (TaxonNameKind.GENUS, TaxonNameKind.SPECIES)
+            or result.opens_account
             # An INCOMPLETE Heading still marks the start of a new taxon
             # entry as long as a genus was actually parsed -- a species
             # heading missing its own author/year (its citation given

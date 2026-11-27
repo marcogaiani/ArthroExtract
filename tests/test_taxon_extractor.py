@@ -351,3 +351,66 @@ def test_bare_locality_for_other_country_is_not_flagged():
     _apply_venezuela_flags(claim, classified, 0)
 
     assert claim.described_from_venezuela is not True
+
+
+def test_new_species_paragraph_is_not_a_synonym_of_the_account_above():
+    document = Document(
+        nodes=[
+            Heading(level=2, text="Exora olivacea (Fabricius, 1801)"),
+            Paragraph(text="Zepherina tiarensis n. sp."),
+            Paragraph(text="VENEZUELA, Miranda: Los Teques."),
+        ]
+    )
+    claim = _claims_by_name(TaxonExtractor().extract(document), "Zepherina tiarensis")[0]
+
+    assert claim.taxonomic_status is None
+    assert claim.parent_name == "Zepherina"
+    assert claim.material_examined_venezuela
+
+
+def test_account_headings_with_status_notes_or_yearless_author():
+    classify = TaxonHeadingClassifier().classify
+    combination = classify("Brachypnoea humeralis (nov. comb.)", is_heading=True)
+    lato = classify("Maecolaspis lebasi s. lat.")
+    yearless = classify("Platyphora pura (Stäl)", is_heading=True)
+
+    assert combination.kind is TaxonNameKind.SPECIES
+    assert combination.original_combination is False
+    assert lato.species == "lebasi" and lato.opens_account
+    assert yearless.authorship == "Stäl"
+
+
+def test_section_titles_and_year_ranges_are_not_taxa():
+    classify = TaxonHeadingClassifier().classify
+    for text in (
+        "Materials and Methods",
+        "Sociedad Venezolana de Entomología Directiva 1997-1999",
+    ):
+        assert classify(text, is_heading=True).kind is TaxonNameKind.NOT_A_TAXON
+
+
+def test_unmarked_trinomial_needs_repeated_epithet_or_known_binomial():
+    document = Document(
+        nodes=[
+            Heading(level=2, text="Diabrotica speciosa s. lat."),
+            Heading(level=2, text="Diabrotica speciosa amabilis"),
+            Heading(level=2, text="Brachypnoea atra atra"),
+            Heading(level=2, text="Orbitas muy lisas"),
+        ]
+    )
+    names = {c.scientific_name for c in TaxonExtractor().extract(document)}
+
+    assert {"Diabrotica speciosa amabilis", "Brachypnoea atra atra"} <= names
+    assert "Orbitas muy lisas" not in names
+
+
+def test_later_species_account_replaces_synthesized_one():
+    document = Document(
+        nodes=[
+            Heading(level=2, text="Sphaeropis aeruginosa aeruginosa"),
+            Heading(level=2, text="Sphaeropis aeruginosa s. lat."),
+        ]
+    )
+    claims = TaxonExtractor().extract(document)
+
+    assert len(_claims_by_name(claims, "Sphaeropis aeruginosa")) == 1
