@@ -1018,12 +1018,14 @@ class TaxonExtractor:
         document_title: str | None = None,
         document_authors: list[str] | None = None,
         document_year: int | None = None,
+        genus_corrections: dict[str, str] | None = None,
     ) -> None:
         self._classifier = TaxonHeadingClassifier()
         self._gazetteer = gazetteer
         self._document_roles = classify_document_roles(document_title or "")
         self._document_authors = document_authors or []
         self._document_year = document_year
+        self._genus_corrections = genus_corrections or {}
         self._title_suprageneric_seed = _suprageneric_from_title(document_title or "")
 
     def _resolve_trinomials(self, classified: list) -> None:
@@ -1040,11 +1042,18 @@ class TaxonExtractor:
             if result is None or result.kind is not TaxonNameKind.NOT_A_TAXON:
                 continue
             candidate = self._classifier.classify_trinomial(text)
+            if candidate:
+                self._correct_genus(candidate)
             if candidate and (
                 candidate.species == candidate.subspecies
                 or (candidate.genus, candidate.species) in binomials
             ):
                 classified[i] = (node, candidate, text)
+
+    def _correct_genus(self, result: ClassifiedName) -> None:
+        """Swap a known printed misspelling for the accepted genus name.
+        The evidence text keeps the spelling as printed."""
+        result.genus = self._genus_corrections.get(result.genus, result.genus)
 
     def extract(self, document: Document) -> list[TaxonClaim]:
         # Pass 1: classify every Heading/Paragraph/BulletList node up front,
@@ -1068,6 +1077,9 @@ class TaxonExtractor:
                 )
             )
 
+        for _, result, _ in classified:
+            if result is not None:
+                self._correct_genus(result)
         self._resolve_trinomials(classified)
 
         claims: list[TaxonClaim] = []

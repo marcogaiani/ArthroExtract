@@ -414,3 +414,21 @@ def test_later_species_account_replaces_synthesized_one():
     claims = TaxonExtractor().extract(document)
 
     assert len(_claims_by_name(claims, "Sphaeropis aeruginosa")) == 1
+
+
+def test_known_misprinted_genus_is_corrected_but_evidence_keeps_print():
+    document = Document(
+        nodes=[
+            Heading(level=2, text="Gynandrobrotica equestris s. lat."),
+            Heading(level=2, text="Gynandrobotica equestris mimula (n. comb.)"),
+        ]
+    )
+    extractor = TaxonExtractor(
+        genus_corrections={"Gynandrobotica": "Gynandrobrotica"}
+    )
+    claims = extractor.extract(document)
+
+    claim = _claims_by_name(claims, "Gynandrobrotica equestris mimula")[0]
+    assert claim.parent_name == "Gynandrobrotica equestris"
+    assert claim.evidence[0].text.startswith("Gynandrobotica")
+    assert not any("Gynandrobotica" in c.scientific_name for c in claims)

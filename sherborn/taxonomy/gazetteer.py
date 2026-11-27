@@ -6,6 +6,7 @@ from enum import Enum, auto
 from pathlib import Path
 
 from rapidfuzz import fuzz, process
+from rapidfuzz.distance import Levenshtein
 
 
 class GazetteerMatchStatus(Enum):
@@ -54,10 +55,15 @@ class TaxonGazetteer:
     """
 
     FUZZY_THRESHOLD = 90.0  # rapidfuzz token_sort_ratio, 0-100
+    # Every rank listed here must be loaded, or all its names come out as
+    # NEW and get re-exported as duplicate terms (real bug: subspecies).
+    _RANKS = ("genus", "species", "subspecies")
 
     def __init__(self, csv_path: Path) -> None:
         self._by_name_rank: dict[tuple[str, str], list[TaxonRecord]] = {}
-        self._names_by_rank: dict[str, list[str]] = {"genus": [], "species": []}
+        self._names_by_rank: dict[str, list[str]] = {
+            rank: [] for rank in self._RANKS
+        }
 
         self._load(csv_path)
 
@@ -66,8 +72,8 @@ class TaxonGazetteer:
             reader = csv.DictReader(f)
             for row in reader:
                 rank_raw = (row.get("rank_") or "").strip().lower()
-                if rank_raw not in ("genus", "species"):
-                    continue  # subspecies/tribe/family etc. out of scope for now
+                if rank_raw not in self._RANKS:
+                    continue  # tribe/family etc. out of scope for now
 
                 record = TaxonRecord(
                     guid=row.get("guid", ""),
@@ -105,6 +111,17 @@ class TaxonGazetteer:
             )
 
         candidates = self._names_by_rank.get(rank, [])
+        if rank == "subspecies":
+            # Sibling trinomials share two words, so whole-name similarity
+            # alone equates "exilis exilis" with "exilis debilis". A
+            # variant spelling must also differ by one letter at most in
+            # its final epithet.
+            epithet = scientific_name.split()[-1].lower()
+            candidates = [
+                c
+                for c in candidates
+                if Levenshtein.distance(epithet, c.split()[-1].lower()) <= 1
+            ]
         if not candidates:
             return GazetteerResult(GazetteerMatchStatus.NEW, scientific_name)
 

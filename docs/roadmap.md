@@ -871,8 +871,18 @@ the full corpus afterward per established practice.
   garbled by OCR). Supports the locality gazetteer idea.
 - *Maecolaspis lebasiformis* is still filed as a synonym (bare name after a
   footnote).
-- Possible name variants to check against the pages before import:
-  *Allocolapis* / *Allocolaspis*, *Gynandrobotica* / *Gynandrobrotica*.
+- *Dircema nigripenne* (book) and *Dircema nigripennis* (reference list) look
+  like one species; the export still proposes the former as new.
+
+**Fixed after review:**
+- *Allocolapis* and *Gynandrobotica* are misprints in the book itself. Genus
+  corrections now live in `data/taxonomy/name_corrections.csv`; evidence text
+  keeps the printed spelling.
+- The gazetteer never loaded subspecies, so all of them were exported as new
+  (36 of 83 proposed terms were duplicates). It now does; a subspecies is a
+  possible match only when its final epithet differs by at most one letter.
+  Drupal taxonomy export: 39 rows, none an exact name already on file.
+  Earlier subspecies imports into arthropoda.net should be checked.
 
 ## Phase 2 — Additional document sources
 
