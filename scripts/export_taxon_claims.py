@@ -8,7 +8,7 @@ from sherborn.document.markdown import MarkdownBuilder
 from sherborn.extractors.taxon import TaxonExtractor
 from sherborn.extractors.candidate_references import CandidateReferenceExtractor
 from sherborn.taxonomy.gazetteer import TaxonGazetteer
-from sherborn.taxonomy.name_corrections import load_genus_corrections
+from sherborn.taxonomy.name_corrections import load_name_corrections
 from sherborn.bibliography.extractor import extract_doi, parse_citation_line
 from sherborn.exporters.bibtex import build_bibtex_entry
 from sherborn.bibliography.metadata_override import load_document_metadata
@@ -137,7 +137,7 @@ def main() -> None:
         document_title=document_title,
         document_authors=document_authors,
         document_year=document_year,
-        genus_corrections=load_genus_corrections(),
+        name_corrections=load_name_corrections(),
     )
     claims = extractor.extract(document)
 

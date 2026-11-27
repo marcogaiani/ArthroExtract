@@ -424,7 +424,7 @@ def test_known_misprinted_genus_is_corrected_but_evidence_keeps_print():
         ]
     )
     extractor = TaxonExtractor(
-        genus_corrections={"Gynandrobotica": "Gynandrobrotica"}
+        name_corrections={"Gynandrobotica": "Gynandrobrotica"}
     )
     claims = extractor.extract(document)
 
@@ -432,3 +432,20 @@ def test_known_misprinted_genus_is_corrected_but_evidence_keeps_print():
     assert claim.parent_name == "Gynandrobrotica equestris"
     assert claim.evidence[0].text.startswith("Gynandrobotica")
     assert not any("Gynandrobotica" in c.scientific_name for c in claims)
+
+
+def test_binomial_correction_carries_to_subspecies_and_nominate_epithet():
+    document = Document(
+        nodes=[
+            Heading(level=2, text="Dircema nigripenne s. lat."),
+            Heading(level=2, text="Dircema nigripenne nigripenne"),
+        ]
+    )
+    extractor = TaxonExtractor(
+        name_corrections={"Dircema nigripenne": "Dircema nigripennis"}
+    )
+    claims = {c.scientific_name: c for c in extractor.extract(document)}
+
+    assert "Dircema nigripennis" in claims
+    nominate = claims["Dircema nigripennis nigripennis"]
+    assert nominate.parent_name == "Dircema nigripennis"

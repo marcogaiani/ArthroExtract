@@ -8,17 +8,18 @@ DEFAULT_CORRECTIONS_PATH = (
 )
 
 
-def load_genus_corrections(path: Path = DEFAULT_CORRECTIONS_PATH) -> dict[str, str]:
+def load_name_corrections(path: Path = DEFAULT_CORRECTIONS_PATH) -> dict[str, str]:
     """
-    Printed genus spelling -> accepted spelling, for misprints confirmed
-    against the source page. The source text is never edited: claims carry
-    the accepted name and their evidence keeps what was printed.
+    Printed name -> accepted name, for misprints and spelling variants the
+    curator has confirmed. An entry is either a genus ("Allocolapis") or a
+    binomial ("Dircema nigripenne"). The source text is never edited: claims
+    carry the accepted name and their evidence keeps what was printed.
     """
     if not path.exists():
         return {}
     with path.open(encoding="utf-8", newline="") as f:
         return {
-            row["printed_genus"].strip(): row["accepted_genus"].strip()
+            row["printed_name"].strip(): row["accepted_name"].strip()
             for row in csv.DictReader(f)
-            if row.get("printed_genus") and row.get("accepted_genus")
+            if row.get("printed_name") and row.get("accepted_name")
         }
