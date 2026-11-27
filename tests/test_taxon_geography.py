@@ -74,3 +74,20 @@ def test_falls_back_to_blank_region_when_no_country_recognized():
 
     assert len(rows) == 1
     assert rows[0]["region"] == ""
+
+
+def test_inherited_subspecies_record_gives_a_venezuela_row():
+    rows = build_taxon_geography_rows(
+        [
+            {
+                "scientific_name": "Maecolaspis lebasi",
+                "confidence": "0.4",
+                "gazetteer_status": "known",
+                "subspecies_venezuela": "Maecolaspis lebasi lebasi",
+            }
+        ],
+        source="Bechyné 1997",
+    )
+
+    assert [r["region"] for r in rows] == ["Venezuela"]
+    assert "inherited from subspecies" in rows[0]["_review_evidence"]

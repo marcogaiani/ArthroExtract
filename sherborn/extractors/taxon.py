@@ -1462,7 +1462,7 @@ class TaxonExtractor:
             for c in claims
             if c.rank == "species" and c.extractor == "TaxonExtractor"
         }
-        return [
+        claims = [
             c
             for c in claims
             if not (
@@ -1471,6 +1471,55 @@ class TaxonExtractor:
                 and c.scientific_name in accounts
             )
         ]
+        self._inherit_subspecies_venezuela(claims)
+        return claims
+
+    def _inherit_subspecies_venezuela(self, claims: list[TaxonClaim]) -> None:
+        """A species occurs in Venezuela if any of its subspecies does
+        (curator's rule). Synonyms and refuted records pass nothing up, and
+        a species the authors refute stays refuted."""
+        records: dict[str, list[TaxonClaim]] = {}
+        for claim in claims:
+            if (
+                claim.rank == "subspecies"
+                and claim.taxonomic_status != "synonym"
+                and claim.venezuela_reliability != "erroneous"
+                and _has_venezuela_evidence(claim)
+            ):
+                records.setdefault(claim.parent_name, []).append(claim)
+
+        for claim in claims:
+            children = records.get(claim.scientific_name)
+            if (
+                not children
+                or claim.rank != "species"
+                or claim.taxonomic_status == "synonym"
+                or claim.venezuela_reliability == "erroneous"
+            ):
+                continue
+            # The species' own record, if any, keeps its own reliability.
+            if not _has_venezuela_evidence(claim):
+                claim.venezuela_reliability = (
+                    "confirmed"
+                    if any(c.venezuela_reliability == "confirmed" for c in children)
+                    else "unconfirmed"
+                )
+            claim.subspecies_venezuela = sorted({c.scientific_name for c in children})
+            if not claim.document_roles:
+                roles = [r for r in self._document_roles if r != "original_description"]
+                claim.document_roles = roles or ["record"]
+
+
+def _has_venezuela_evidence(claim: TaxonClaim) -> bool:
+    """Venezuela evidence in the claim's own account."""
+    return any(
+        (
+            claim.described_from_venezuela,
+            claim.material_examined_venezuela,
+            claim.broad_distribution_venezuela,
+            claim.literature_venezuela,
+        )
+    )
 
 
 def _build_implicit_ancestor_claim(

@@ -449,3 +449,24 @@ def test_binomial_correction_carries_to_subspecies_and_nominate_epithet():
     assert "Dircema nigripennis" in claims
     nominate = claims["Dircema nigripennis nigripennis"]
     assert nominate.parent_name == "Dircema nigripennis"
+
+
+def test_species_inherits_venezuela_record_from_its_subspecies():
+    document = Document(
+        nodes=[
+            Heading(level=2, text="Maecolaspis lebasi s. lat."),
+            Heading(level=2, text="Maecolaspis lebasi lebasi"),
+            Paragraph(text="VENEZUELA, Aragua: Maracay."),
+            Heading(level=2, text="Diabrotica speciosa s. lat."),
+            Heading(level=2, text="Diabrotica speciosa amabilis"),
+            Paragraph(text="BRASIL: Para."),
+        ]
+    )
+    claims = {c.scientific_name: c for c in TaxonExtractor().extract(document)}
+
+    species = claims["Maecolaspis lebasi"]
+    assert species.subspecies_venezuela == ["Maecolaspis lebasi lebasi"]
+    assert species.venezuela_reliability == "confirmed"
+    assert species.document_roles == ["record"]
+    assert not species.material_examined_venezuela
+    assert claims["Diabrotica speciosa"].subspecies_venezuela == []

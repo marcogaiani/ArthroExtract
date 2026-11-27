@@ -38,7 +38,11 @@ def build_taxon_reference_rows(
 
     for claim_row in claim_rows:
         confidence = claim_row.get("confidence")
-        if confidence and float(confidence) != 1.0:
+        if (
+            confidence
+            and float(confidence) != 1.0
+            and not claim_row.get("subspecies_venezuela")
+        ):
             continue  # INCOMPLETE fragment, not a real species name.
 
         roles = [r.strip() for r in (claim_row.get("document_roles") or "").split(";") if r.strip()]

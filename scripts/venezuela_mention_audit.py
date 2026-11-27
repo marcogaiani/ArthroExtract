@@ -32,6 +32,7 @@ def _mentions_venezuela(claim) -> bool:
         or claim.material_examined_venezuela
         or claim.broad_distribution_venezuela
         or claim.literature_venezuela
+        or claim.subspecies_venezuela
     )
 
 

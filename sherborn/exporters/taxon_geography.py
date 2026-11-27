@@ -44,6 +44,7 @@ _EVIDENCE_FIELDS = [
     ("material_examined_text", "material examined"),
     ("distribution_text", "distribution"),
     ("literature_text", "literature record"),
+    ("subspecies_venezuela", "inherited from subspecies"),
 ]
 
 
@@ -93,6 +94,8 @@ def build_taxon_geography_rows(
             # Locality-list monographs give only "VENEZUELA, Estado: ..." in
             # material examined / type locality, no country-range prose.
             countries = ["Venezuela"]
+        if claim_row.get("subspecies_venezuela") and "Venezuela" not in countries:
+            countries = [*countries, "Venezuela"]
         regions = countries or [""]  # fall back to one blank-region review row.
 
         for region in regions:

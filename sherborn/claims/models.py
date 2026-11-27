@@ -56,6 +56,10 @@ class TaxonClaim(Claim):
     literature_text: str | None = None
     literature_venezuela: bool | None = None
     synonymy_text: str | None = None
+    # Species only: subspecies in the same document whose Venezuela records
+    # this species inherits. Kept as names so the claim stays traceable to
+    # the accounts that actually carry the evidence.
+    subspecies_venezuela: list[str] = field(default_factory=list)
     # "confirmed" | "unconfirmed" | "erroneous" -- some catalogues (e.g.
     # EJT-style regional checklists) explicitly split their species list
     # into tiers like this ("certainly present" / "records to be

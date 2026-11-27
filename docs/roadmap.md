@@ -864,8 +864,6 @@ the full corpus afterward per established practice.
   43 -> 109. Not all verified against the pages.
 
 **Still open:**
-- A species with a "s. lat." heading is not flagged for Venezuela when all
-  localities sit under its subspecies. Needs a decision on propagation.
 - Accounts whose locality text lacks the word "VENEZUELA" are missed:
   *Neobrotica flavipes* (omitted in print) and *Cyrsylus santoensis* (word
   garbled by OCR). Supports the locality gazetteer idea.
@@ -873,6 +871,10 @@ the full corpus afterward per established practice.
   footnote).
 
 **Fixed after review:**
+- Marco's rule: a species inherits a Venezuela record from any of its
+  subspecies in the same document (not from synonyms or refuted records).
+  The claim lists them in `subspecies_venezuela`; its own evidence flags stay
+  untouched.
 - *Allocolapis* and *Gynandrobotica* are misprints in the book itself. Genus
   corrections now live in `data/taxonomy/name_corrections.csv`; evidence text
   keeps the printed spelling.
