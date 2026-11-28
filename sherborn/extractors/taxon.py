@@ -1085,8 +1085,8 @@ class TaxonExtractor:
                 classified[i] = (node, candidate, text)
 
     def _correct_name(self, result: ClassifiedName) -> None:
-        """Swap a confirmed printed variant for the accepted genus or
-        binomial. The evidence text keeps the spelling as printed."""
+        """Swap a confirmed printed variant for the accepted genus,
+        binomial or trinomial. The evidence text keeps the spelling as printed."""
         result.genus = self._name_corrections.get(result.genus, result.genus)
         accepted = self._name_corrections.get(f"{result.genus} {result.species}")
         if accepted:
@@ -1095,6 +1095,11 @@ class TaxonExtractor:
             if result.subspecies == result.species:
                 result.subspecies = species
             result.genus, result.species = genus, species
+        accepted = self._name_corrections.get(
+            f"{result.genus} {result.species} {result.subspecies}"
+        )
+        if accepted:
+            result.genus, result.species, result.subspecies = accepted.split()
 
     def extract(self, document: Document) -> list[TaxonClaim]:
         # Pass 1: classify every Heading/Paragraph/BulletList node up front,

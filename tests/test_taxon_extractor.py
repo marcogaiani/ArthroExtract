@@ -508,3 +508,18 @@ def test_closing_country_range_counts_as_distribution():
 
     assert claim.broad_distribution_venezuela
     assert claim.distribution_text == "Colombia - Venezuela"
+
+
+def test_trinomial_name_correction():
+    document = Document(
+        nodes=[Heading(level=2, text="Maecolaspis lebasi precipitata n. subsp.")]
+    )
+    extractor = TaxonExtractor(
+        name_corrections={
+            "Maecolaspis lebasi precipitata": "Maecolaspis lebasi praecipitata"
+        }
+    )
+    names = {c.scientific_name for c in extractor.extract(document)}
+
+    assert "Maecolaspis lebasi praecipitata" in names
+    assert "Maecolaspis lebasi precipitata" not in names

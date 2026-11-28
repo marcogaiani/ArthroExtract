@@ -11,8 +11,8 @@ DEFAULT_CORRECTIONS_PATH = (
 def load_name_corrections(path: Path = DEFAULT_CORRECTIONS_PATH) -> dict[str, str]:
     """
     Printed name -> accepted name, for misprints and spelling variants the
-    curator has confirmed. An entry is either a genus ("Allocolapis") or a
-    binomial ("Dircema nigripenne"). The source text is never edited: claims
+    curator has confirmed. An entry is a genus ("Allocolapis"), a binomial
+    ("Dircema nigripenne") or a trinomial. The source text is never edited: claims
     carry the accepted name and their evidence keeps what was printed.
     """
     if not path.exists():
