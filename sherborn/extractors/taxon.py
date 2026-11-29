@@ -9,7 +9,11 @@ from sherborn.claims.models import Evidence, TaxonClaim
 from sherborn.document.models import BulletList, Document, Heading, Paragraph
 from sherborn.taxonomy.gazetteer import GazetteerMatchStatus, TaxonGazetteer
 from sherborn.bibliography.document_roles import classify_document_roles
-from sherborn.taxonomy.countries import closing_country_range
+from sherborn.taxonomy.countries import (
+    closing_country_range,
+    find_countries,
+    locality_countries,
+)
 
 
 class TaxonNameKind(Enum):
@@ -70,9 +74,12 @@ _LIGATURE_SPLIT_RE = re.compile(r"(fi|fl)\s{2,}(?=[a-zëïöäüÀ-ÿ])")
 # French/German section headings like "I. Caracteres du..." coincidentally
 # share the same surface shape and must not be mistaken for this glyph).
 _LEADING_ARTIFACT_RE = re.compile(
-    r"^(?:[A-Za-z]|[0-9]+|\*|&|×|‹|›|·|~|\+|<)\s+"
+    # A symbol may touch the name ("*Parchicola"); a letter or digit may not.
+    r"^(?:(?:[A-Za-z]|[0-9]+)\s+|[*&×‹›·~+<]\s*)"
     r"(?=[A-Z][a-zëïöäüÀ-ÿ]+\s+[a-zëïöäüÀ-ÿ])"
 )
+
+_SENSU_STRICTO_RE = re.compile(r"\s*\(\s*s\.\s*str\.\s*\)")
 
 # Sometimes appended directly to a heading with no separating punctuation,
 # e.g. "Canthon bicolor Castelnau, 1840 Fig. 15A" or "Digitonthophagus
@@ -477,6 +484,8 @@ KNOWN_SECTION_LABELS = set(_SECTION_KIND_MAP.keys()) | {
     "key words",
     "male terminalia",
     "female terminalia",
+    # Footnote "* Corresponding author".
+    "corresponding author",
 }
 
 # Some catalogues explicitly split their species list into reliability
@@ -645,6 +654,7 @@ _YEARLESS_AUTHOR_RE = re.compile(
 # are far too common in ordinary headings.
 _UNMARKED_TRINOMIAL_RE = re.compile(
     r"^(?P<genus>[A-Z][a-z\u00eb\u00ef\u00f6\u00e4\u00fc]+)"
+    r"(?:\s*\(\s*[A-Z][a-z]+\s*\))?"
     r"\s+(?P<species>[a-z\u00eb\u00ef\u00f6\u00e4\u00fc\u00f1\-]{3,})"
     r"\s+(?P<subspecies>[a-z\u00eb\u00ef\u00f6\u00e4\u00fc\u00f1\-]{3,})$"
 )
@@ -663,6 +673,101 @@ _NEW_NOMINATE_RE = re.compile(
     r"\s+(?P<species>[a-z\u00eb\u00ef\u00f6\u00e4\u00fc\u00f1\-]{3,})"
     r"\s+(?P<subspecies>(?P=species)),?\s+(?i:n\.\s*sp\.?|sp\.\s*nov\.?)$"
 )
+
+
+# Genus banner abbreviated to "Gen.": "Gen. Strabala Chevrolat", "Gen.
+# Lacpatica (Chevrolat i. 1.) n. gen.", "Gen. Lacpaticoides nov." -- and the
+# bare "Rosalactica n. gen.". Headings only. Without these, the previous
+# account's block scan ran on into the next genus.
+_ABBREVIATED_GENUS_RE = re.compile(
+    r"^(?:(?:Gen\.|G[ée]nero\s)\s*(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]{2,})(?P<rest>(?:\s+.*)?)"
+    r"|(?P<new_genus>[A-Z][a-zëïöäüÀ-ÿ]{2,})\s+(?:n\.\s*gen\.|gen\.\s*nov\.))$"
+)
+
+# Trinomial with an author and/or a status marker: "Lysathia aenea luctuosa
+# Harold, 1876", "Lacpatica leocadia subatra Bechyné (nov. comb.)",
+# "Paralacticoides bicarinata bicarinata nov.". Headings only.
+_NOT_AN_EPITHET = (
+    r"(?!(?:and|und|von|vom|zur|zum|der|die|das|del|las|los|the|from|con|des|aus|"
+    r"for|sur|par|sensu)\b)"
+)
+_AUTHORED_TRINOMIAL_RE = re.compile(
+    r"^(?P<genus>[A-Z][a-zëïöäüÀ-ÿ]+)"
+    r"(?:\s*\(\s*(?P<subgenus>[A-Z][A-Za-zëïöäüÀ-ÿ]+)\s*\))?"
+    r"\s+" + _NOT_AN_EPITHET +
+    r"(?P<species>[a-zëïöäüÀ-ÿ][a-zëïöäüÀ-ÿ\-]*[a-zëïöäüÀ-ÿ])"
+    r"\s+" + _NOT_AN_EPITHET +
+    r"(?P<subspecies>[a-zëïöäüÀ-ÿ][a-zëïöäüÀ-ÿ\-]{2,})"
+    r"(?:\s+(?P<author>[A-ZÀ-Þ][^\W\d_]+(?:\s+(?:et|y|&)\s+[A-ZÀ-Þ][^\W\d_]+)?)"
+    r"(?:\s*,\s*(?P<year>\d{4}))?)?"
+    r"(?:\s*(?P<marker>\(\s*(?:n\.|nov\.)\s*comb\.\s*\)|nov\.|n\.\s*subsp\.))?$"
+)
+
+# "C. virkkii belemensis n. subsp." / "1. W. anisostila anisostila nov." --
+# the genus is expanded from the last one seen with that initial.
+_ABBREVIATED_NEW_TRINOMIAL_RE = re.compile(
+    r"^(?:[1l]\.\s*)?(?P<initial>[A-Z])\.\s*"
+    r"(?P<species>[a-zëïöäüÀ-ÿ\-]{3,})\s+(?P<subspecies>[a-zëïöäüÀ-ÿ\-]{3,})\s+"
+    r"(?:nov\.|n\.\s*subsp\.)$"
+)
+
+# Second heading of an account docling split in two: a status marker or the
+# author/year on its own, or the epithet following a lone genus.
+_STATUS_FRAGMENT_RE = re.compile(
+    r"^(?:n\.\s*(?:sp|subsp)\.|\(\s*(?:n\.|nov\.)\s*comb\.\s*\))$"
+)
+_AUTHOR_ONLY_FRAGMENT_RE = re.compile(
+    r"^[A-ZÀ-Þl][^\W\d_]{3,}(?:\s*,\s*\d{4})?$"
+)
+_EPITHET_FRAGMENT_RE = re.compile(
+    r"^[a-zëïöäüÀ-ÿ\-]{3,}\s+[A-ZÀ-Þ][^\W\d_]+\s*,\s*\d{4}$"
+)
+_NAME_WITHOUT_AUTHOR_RE = re.compile(
+    r"^[A-Z][a-zëïöäüÀ-ÿ]+(?:\s+[a-zëïöäüÀ-ÿ][a-zëïöäüÀ-ÿ\-]+){1,2}$"
+)
+
+# A short line announcing a new taxon that no name pattern could read (a
+# misprinted genus or "n. subps."). What follows belongs to that taxon.
+_UNREAD_NEW_TAXON_RE = re.compile(
+    r"""^(?:\d+['’]?\s*)?[A-Z][^\W\d_]*\.?\s.{0,80}"""
+    r"""(?:\b(?:n|nov)\.\s*(?:sp|subsp|subps)|\(\s*(?:n\.|nov\.)\s*comb\.?\s*\))"""
+    r"""\.?["'”°*²]*\d*\.?$"""
+)
+
+# Headings that open another account or genus but yield no claim: numbered or
+# marked genus banners ("3. GEN. STRABALA") and geographic species headings
+# ("Heikertingeria avila sp. geogr.").
+_SECTION_OPENING_HEADING_RE = re.compile(
+    r"^(?:\S{1,2}\s+){0,2}GEN\.\s|\bsp\.\s*geogr\.?$"
+)
+
+# "Roze 1955: 43" -- a literature citation, whose "(Venezuela: ...)" is not a
+# locality list of the account.
+_PAGE_CITATION_RE = re.compile(r"\b(?:1[6-9]|20)\d\d[a-z]?\s*:\s*\d")
+
+# A dichotomous key couplet ("3(4) ...") or an entry closed by a dot leader.
+# Text from here on describes other taxa than the account above.
+_KEY_LINE_RE = re.compile(r"^(?:[-–]\s*)?\d{1,2}\s?\(\s?\d{1,2}\s?\)|(?:\.\s?){8,}")
+
+# A locality list naming Venezuela and then a state: "Venezuela, Bolívar:
+# ...", "Venezuela D.F.: ...", "(Venezuela: Aragua)".
+_STATE_LOCALITY_RE = re.compile(
+    r"(?:^|[.\-–(]\s*)Venezuela\s*,?\s*"
+    r"(?:D\.\s?F\.\s*|[A-ZÀ-Ý][^:;().]{0,30})?:\s*[A-ZÀ-Ý0-9]"
+)
+
+
+def _is_continuation(first: str, second: str) -> bool:
+    """Whether two adjacent headings are one account heading split in two."""
+    if {first.lower(), second.lower()} & KNOWN_SECTION_LABELS:
+        return False
+    if _STATUS_FRAGMENT_RE.match(second):
+        return bool(re.match(r"^[A-Z](?:\.|[a-zëïöäüÀ-ÿ]+)\s+[a-zëïöäüÀ-ÿ]", first))
+    if _AUTHOR_ONLY_FRAGMENT_RE.match(second):
+        return bool(_NAME_WITHOUT_AUTHOR_RE.match(first))
+    if _EPITHET_FRAGMENT_RE.match(second):
+        return bool(re.match(r"^[A-Z][a-zëïöäüÀ-ÿ]{3,}$", first))
+    return False
 
 
 @dataclass(slots=True)
@@ -863,8 +968,14 @@ class TaxonHeadingClassifier:
     def _classify_name(self, raw_text: str, *, is_heading: bool) -> ClassifiedName:
         text = html.unescape(raw_text).strip()
         text = _LIGATURE_SPLIT_RE.sub(r"\1", text)
-        text = _LEADING_ARTIFACT_RE.sub("", text)
+        # "(s. str.)" would hide the binomial from the artifact lookahead.
+        unmarked = _SENSU_STRICTO_RE.sub("", text)
+        stripped = _LEADING_ARTIFACT_RE.sub("", unmarked)
+        if stripped != unmarked:
+            text = _LEADING_ARTIFACT_RE.sub("", text) if unmarked == text else stripped
         normalized = re.sub(r"\s+", " ", text)
+        # "(s. str.)" is not part of the name.
+        normalized = _SENSU_STRICTO_RE.sub("", normalized)
         normalized = _PEN_MARK_RE.sub(r"\g<marker>", normalized)
 
         if normalized.lower() in KNOWN_SECTION_LABELS:
@@ -880,6 +991,39 @@ class TaxonHeadingClassifier:
                 authorship=genus_match.group("author").strip(),
                 year=int(genus_match.group("year")),
             )
+
+        if is_heading:
+            gen_match = _ABBREVIATED_GENUS_RE.match(normalized)
+            if gen_match:
+                year = re.search(r",\s*(\d{4})$", normalized)
+                return ClassifiedName(
+                    kind=TaxonNameKind.GENUS,
+                    text=text,
+                    rank="genus",
+                    genus=gen_match.group("genus") or gen_match.group("new_genus"),
+                    year=int(year.group(1)) if year else None,
+                )
+
+            trinomial = _AUTHORED_TRINOMIAL_RE.match(normalized)
+            if trinomial and (trinomial.group("author") or trinomial.group("marker")):
+                marker = trinomial.group("marker") or ""
+                is_comb = "comb" in marker
+                is_new = bool(marker) and not is_comb
+                year = trinomial.group("year")
+                return ClassifiedName(
+                    kind=TaxonNameKind.SPECIES,
+                    text=text,
+                    rank="subspecies",
+                    genus=trinomial.group("genus"),
+                    subgenus=trinomial.group("subgenus"),
+                    species=trinomial.group("species"),
+                    subspecies=trinomial.group("subspecies"),
+                    authorship=trinomial.group("author"),
+                    year=int(year) if year else None,
+                    original_combination=False if is_comb else (True if is_new else None),
+                    is_new_species=is_new,
+                    opens_account=True,
+                )
 
         # Headings only -- reference-list entries share this exact shape.
         if is_heading:
@@ -1059,6 +1203,67 @@ class TaxonExtractor:
         self._name_corrections = name_corrections or {}
         self._title_suprageneric_seed = _suprageneric_from_title(document_title or "")
 
+    def _merge_split_headings(self, classified: list) -> None:
+        """Rejoin an account heading docling broke in two ("Capraita
+        paramysia" / "n. sp."). The second node is emptied in place."""
+        for i, (node, _, text) in enumerate(classified):
+            if not isinstance(node, Heading):
+                continue
+            j = i + 1
+            # A stray line end from the other column can fall between them.
+            if (
+                j < len(classified)
+                and isinstance(classified[j][0], Paragraph)
+                and len(classified[j][2].strip()) < 30
+            ):
+                j += 1
+            if j >= len(classified) or not isinstance(classified[j][0], Heading):
+                continue
+            following, _, rest = classified[j]
+            first = re.sub(r"\s+", " ", html.unescape(text)).strip()
+            second = re.sub(r"\s+", " ", html.unescape(rest)).strip()
+            if j > i + 1 and not _STATUS_FRAGMENT_RE.match(second):
+                continue
+            if not _is_continuation(first, second):
+                continue
+            joined = f"{first} {second}"
+            result = self._classifier.classify(joined, is_heading=True)
+            if (result.genus and result.species) or _ABBREVIATED_NEW_TRINOMIAL_RE.match(
+                joined
+            ):
+                classified[i] = (node, result, joined)
+                classified[j] = (following, None, "")
+
+    def _expand_abbreviated_trinomials(self, classified: list) -> None:
+        genera: dict[str, str] = {}
+        for i, (node, result, text) in enumerate(classified):
+            if result is None:
+                continue
+            if result.genus and (result.species or result.rank == "genus"):
+                genera[result.genus[0]] = result.genus
+                continue
+            if not isinstance(node, Heading):
+                continue
+            match = _ABBREVIATED_NEW_TRINOMIAL_RE.match(
+                re.sub(r"\s+", " ", html.unescape(text)).strip()
+            )
+            if match and match.group("initial") in genera:
+                classified[i] = (
+                    node,
+                    ClassifiedName(
+                        kind=TaxonNameKind.SPECIES,
+                        text=text,
+                        rank="subspecies",
+                        genus=genera[match.group("initial")],
+                        species=match.group("species"),
+                        subspecies=match.group("subspecies"),
+                        original_combination=True,
+                        is_new_species=True,
+                        opens_account=True,
+                    ),
+                    text,
+                )
+
     def _resolve_trinomials(self, classified: list) -> None:
         """Upgrade unmarked trinomial headings in place, so they get claims
         and also end the preceding account's block scan."""
@@ -1122,6 +1327,9 @@ class TaxonExtractor:
                     text,
                 )
             )
+
+        self._merge_split_headings(classified)
+        self._expand_abbreviated_trinomials(classified)
 
         for _, result, _ in classified:
             if result is not None:
@@ -1214,6 +1422,17 @@ class TaxonExtractor:
                 and not isinstance(node, Heading)
                 and not result.opens_account
                 and scientific_name == synonymy_zone_heading
+            ):
+                continue
+
+            # A bare binomial restated inside its own nominate subspecies'
+            # synonymy is neither a synonym nor a second account.
+            if (
+                synonymy_zone_heading is not None
+                and not isinstance(node, Heading)
+                and not result.opens_account
+                and synonymy_zone_heading
+                == f"{scientific_name} {scientific_name.split()[-1]}"
             ):
                 continue
 
@@ -1403,7 +1622,9 @@ class TaxonExtractor:
             # regardless of what its own account actually said.
             if claim.rank in ("species", "subspecies") and not is_synonym:
                 claim.venezuela_reliability = current_reliability
-                _apply_venezuela_flags(claim, classified, i)
+                _apply_venezuela_flags(
+                    claim, classified, i, is_new=result.is_new_species
+                )
 
                 any_venezuela = any(
                     (
@@ -1630,7 +1851,9 @@ def _is_section_boundary(node: object, result: ClassifiedName | None, text: str)
     return False
 
 
-def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int) -> None:
+def _apply_venezuela_flags(
+    claim: TaxonClaim, classified: list, start_index: int, *, is_new: bool = False
+) -> None:
     """
     Walk the block of nodes following a species-level claim (up to but not
     including the next taxon-name node) and fill in:
@@ -1645,6 +1868,9 @@ def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int
     """
     section_texts: dict[str, list[str]] = {}
     current_section = "synonymy"
+    new_type_locality: str | None = None
+    genera = {r.genus for _, r, _ in classified if r is not None and r.genus}
+    countries: dict[str, None] = {}
 
     for node, result, text in classified[start_index + 1:]:
         if result is not None and (
@@ -1695,6 +1921,20 @@ def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int
         if isinstance(node, Heading) and normalized in _BLOCK_TERMINATOR_HEADINGS:
             break  # back matter (Discussion/References/etc.) -- block ends here
 
+        if _KEY_LINE_RE.search(collapsed) or _UNREAD_NEW_TAXON_RE.match(collapsed):
+            break
+        if isinstance(node, Heading) and _SECTION_OPENING_HEADING_RE.search(collapsed):
+            break
+
+        # A bare trinomial line of a genus the document treats, too thin to
+        # claim, still opens another taxon's text.
+        trinomial = _UNMARKED_TRINOMIAL_RE.match(collapsed)
+        if trinomial and trinomial.group("genus") in genera:
+            break
+
+        if not _PAGE_CITATION_RE.search(collapsed):
+            countries.update(dict.fromkeys(locality_countries(collapsed)))
+
         if result is not None and result.kind is TaxonNameKind.NOT_A_TAXON:
             if normalized in _SECTION_KIND_MAP:
                 current_section = _SECTION_KIND_MAP[normalized]
@@ -1727,6 +1967,23 @@ def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int
 
         if current_section == "synonymy":
             country_range = closing_country_range(collapsed)
+            # The same list in mixed case, naming the state. An account's
+            # first paragraph stays in the synonymy zone: it is the type
+            # locality. A closing range that itself names Venezuela is read
+            # as distribution instead.
+            if (
+                not (country_range and "venezuela" in country_range.lower())
+                and _STATE_LOCALITY_RE.search(collapsed)
+                and not _PAGE_CITATION_RE.search(collapsed)
+            ):
+                first_entry = collapsed.split(";")[0]
+                if is_new and collapsed.startswith("Venezuela") and re.search(
+                    r"\bType\b", first_entry
+                ):
+                    new_type_locality = first_entry
+                if section_texts:  # not the account's first paragraph
+                    section_texts.setdefault("material_examined", []).append(collapsed)
+                    continue
             if country_range:
                 section_texts.setdefault("distribution", []).append(country_range)
                 continue
@@ -1758,9 +2015,18 @@ def _apply_venezuela_flags(claim: TaxonClaim, classified: list, start_index: int
             claim.type_locality_text = bare_match.group(0).rstrip(".").strip()
             claim.described_from_venezuela = True
 
+    if new_type_locality and not claim.described_from_venezuela:
+        claim.type_locality_text = new_type_locality
+        claim.described_from_venezuela = True
+
     if material_text:
         claim.material_examined_text = material_text
         claim.material_examined_venezuela = "venezuela" in material_text.lower()
+
+    # Distribution prose and the type locality name countries in running text.
+    countries.update(dict.fromkeys(find_countries(distribution_text)))
+    countries.update(dict.fromkeys(find_countries(claim.type_locality_text or "")))
+    claim.countries = list(countries)
 
     if distribution_text:
         claim.distribution_text = distribution_text

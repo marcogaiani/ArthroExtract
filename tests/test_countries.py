@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sherborn.taxonomy.countries import find_countries
+from sherborn.taxonomy.countries import find_countries, locality_countries
 
 
 def test_clean_english_list_with_trailing_and():
@@ -76,3 +76,28 @@ def test_returns_empty_for_unparseable_prose():
 
 def test_returns_empty_for_empty_text():
     assert find_countries("") == []
+
+
+def test_german_names_and_old_guiana_abbreviations():
+    assert find_countries("Br. Guiana. - Surinam. - Fr. Guyana. Kolumbien. Brasilien") == [
+        "Guyana", "Suriname", "French Guiana", "Colombia", "Brasil",
+    ]
+
+
+def test_locality_paragraph_ignores_collection_addresses_and_prose():
+    text = (
+        "Brasilien, Amapa: Serra do Navio (J. et B. Bechyne, Mus. Goeldi); "
+        "Obidos (coll. Venezuela Society). Es ist aus Panama bekannt."
+    )
+
+    assert locality_countries(text) == ["Brasil"]
+    assert locality_countries("Diese Art lebt in Bolivien und Peru.") == []
+
+
+def test_locality_paragraph_reads_each_entry():
+    assert locality_countries("Peru: Pachitea (Mus. Stockholm). Ecuador: Quito.") == [
+        "Peru", "Ecuador",
+    ]
+    assert locality_countries("COLOMBIA, PANAM\u00c1, TRINIDAD, GUYANA.") == [
+        "Colombia", "Panama", "Trinidad and Tobago", "Guyana",
+    ]

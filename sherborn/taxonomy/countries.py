@@ -13,35 +13,40 @@ import re
 # real country the corpus mentions; Drupal will need that Region created
 # (autocreate or by hand) before rows naming it can actually link.
 _CANONICAL_ALIASES: dict[str, list[str]] = {
-    "Argentina": ["Argentina"],
+    "Argentina": ["Argentina", "Argentinien", "Argentine"],
     "Bahamas": ["Bahamas"],
     "Belize": ["Belize", "Belice"],
-    "Bolivia": ["Bolivia"],
-    "Brasil": ["Brasil", "Brazil"],
+    "Bolivia": ["Bolivia", "Bolivien", "Bolivie"],
+    "Brasil": ["Brasil", "Brazil", "Brasilien", "Brésil"],
     "Canada": ["Canada", "Canadá"],
     "Chile": ["Chile"],
-    "Colombia": ["Colombia"],
-    "Costa Rica": ["Costa Rica"],
+    "Colombia": ["Colombia", "Kolumbien", "Colombie"],
+    "Costa Rica": ["Costa Rica", "C. Rica"],
     "Cuba": ["Cuba"],
     "Dominican Republic": ["Dominican Republic", "República Dominicana"],
-    "Ecuador": ["Ecuador"],
+    "Ecuador": ["Ecuador", "Équateur"],
     "El Salvador": ["El Salvador"],
-    "French Guiana": ["French Guiana", "Guyana Francesa", "Guayana Francesa"],
+    "French Guiana": [
+        "French Guiana", "Guyana Francesa", "Guayana Francesa", "Guyane Française",
+        "Fr. Guyana", "Fr. Guyane", "Fr. Guiana", "Guyana fr.", "Franz. Guayana",
+    ],
     "Guatemala": ["Guatemala"],
-    "Guyana": ["Guyana"],
+    "Guyana": ["Guyana", "British Guiana", "Br. Guiana", "Br. Guyana"],
     "Haiti": ["Haiti", "Haití"],
     "Honduras": ["Honduras"],
     "Jamaica": ["Jamaica"],
-    "Mexico": ["Mexico", "México"],
+    "Mexico": ["Mexico", "México", "Mexiko", "Mexique"],
     "Nicaragua": ["Nicaragua"],
     "Panama": ["Panama", "Panamá"],
     "Paraguay": ["Paraguay"],
-    "Peru": ["Peru", "Perú"],
+    "Peru": ["Peru", "Perú", "Pérou"],
     "Suriname": ["Suriname", "Surinam"],
-    "Trinidad and Tobago": ["Trinidad and Tobago", "Trinidad y Tobago", "Trinidad & Tobago"],
-    "United States": ["United States", "USA", "U.S.A.", "Estados Unidos"],
+    "Trinidad and Tobago": [
+        "Trinidad and Tobago", "Trinidad y Tobago", "Trinidad & Tobago", "Trinidad",
+    ],
+    "United States": ["United States", "USA", "U.S.A.", "U .S.A.", "Estados Unidos"],
     "Uruguay": ["Uruguay"],
-    "Venezuela": ["Venezuela"],
+    "Venezuela": ["Venezuela", "Vénézuéla", "Vénézuela"],
 }
 
 # Longest alias first so e.g. "Guyana Francesa"/"French Guiana" match
@@ -59,7 +64,8 @@ _COUNTRY_RE = re.compile(
         re.escape(alias)
         for alias in sorted(_ALIAS_TO_CANONICAL, key=len, reverse=True)
     )
-    + r")\b",
+    # Not \b: some aliases end in a period ("Guyana fr.").
+    + r")(?!\w)",
     re.IGNORECASE,
 )
 
@@ -104,3 +110,42 @@ def find_countries(text: str) -> list[str]:
         canonical = _ALIAS_TO_CANONICAL[match.group(0).lower()]
         seen.setdefault(canonical, None)
     return list(seen)
+
+
+# Collector and museum notes ("(Mus. Stockholm)", "(coll. ..., S. Paulo)") --
+# every parenthesis except one that itself opens with a country, as in
+# "(Venezuela: Aragua)" or "(Trinidad, W.I.)".
+_NOTE_PARENTHESIS_RE = re.compile(
+    r"\((?!\s*" + _COUNTRY + r")[^()]*\)", re.IGNORECASE
+)
+# Where a locality list starts a new entry: the paragraph's start, or after
+# punctuation that closes the previous one.
+_ENTRY_HEAD_RE = re.compile(
+    r"(?:^|[.;:(\-\u2013\u2014\u00b7]\s*)(?P<country>" + _COUNTRY + r")"
+    r"(?=\s*(?:[:,;.()\-\u2013\u2014]|D\.\s?F|Delta\b|$))",
+    re.IGNORECASE,
+)
+_OPENS_LOCALITY_LIST_RE = re.compile(
+    r"^(?:#+\s*)?(?:[-\u2013*\u00b7]\s*)?(?:Virkki.{0,200}\(\s*)?" + _COUNTRY, re.IGNORECASE
+)
+# "COLOMBIA, PANAM\u00c1, TRINIDAD." / "Br. Guiana. - Surinam." -- nothing but
+# countries and separators.
+_LIST_FILLER_RE = re.compile(r"(?:[\s,;.:\-\u2013\u2014&]|\b(?:y|and|und|et|e)\b|W\.\s?I\.)*")
+
+
+def locality_countries(paragraph: str) -> list[str]:
+    """
+    Countries a locality paragraph records, as opposed to ones it merely
+    mentions: it must open with a country, and only a country heading an
+    entry counts. Prose ("the form from Peru") and collection addresses give
+    nothing.
+    """
+    text = re.sub(r"\s+", " ", paragraph).strip()
+    if not _OPENS_LOCALITY_LIST_RE.match(text):
+        return []
+    text = _NOTE_PARENTHESIS_RE.sub("", text)
+    if _LIST_FILLER_RE.fullmatch(_COUNTRY_RE.sub("", re.sub(r"[()#]", "", text))):
+        return find_countries(text)
+    return find_countries(" ".join(
+        match.group("country") + " " for match in _ENTRY_HEAD_RE.finditer(text)
+    ))

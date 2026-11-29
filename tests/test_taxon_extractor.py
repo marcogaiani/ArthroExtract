@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from sherborn.document.models import Document, Heading, Paragraph
 from sherborn.extractors.taxon import (
     TaxonExtractor,
@@ -523,3 +525,67 @@ def test_trinomial_name_correction():
 
     assert "Maecolaspis lebasi praecipitata" in names
     assert "Maecolaspis lebasi precipitata" not in names
+
+
+def _extract(*nodes):
+    document = Document(parser="test", parser_version="0")
+    document.nodes.extend(nodes)
+    return {c.scientific_name: c for c in TaxonExtractor().extract(document)}
+
+
+def test_heading_split_before_new_species_marker_is_rejoined():
+    claims = _extract(Heading(level=2, text="Capraita paramysia"), Heading(level=2, text="n. sp."))
+
+    assert claims["Capraita paramysia"].document_roles == ["original_description"]
+
+
+def test_locality_list_goes_to_the_authored_trinomial_that_precedes_it():
+    # Real bug: the second account's heading was unread, so the first species
+    # was given its Venezuela record.
+    claims = _extract(
+        Heading(level=2, text="Alagoasa cribriceps Schaufuss, 1874"),
+        Paragraph(text="Kolumbien."),
+        Heading(level=2, text="Alagoasa trifasciata trifasciata Fabricius, 1801"),
+        Paragraph(text="Brasilien: Amapa."),
+        Paragraph(text="Venezuela, Bolivar: Kanarakuni, 450 m."),
+    )
+
+    assert not claims["Alagoasa cribriceps"].material_examined_venezuela
+    assert claims["Alagoasa trifasciata trifasciata"].material_examined_venezuela
+
+
+def test_literature_citation_is_not_a_locality_list():
+    claims = _extract(
+        Heading(level=2, text="Ateuchus candezei (Harold, 1868)"),
+        Paragraph(text="Choeridium candezei Harold, 1868: 1."),
+        Paragraph(text="Roze 1955: 43 (Venezuela: Miranda: Baruta)."),
+    )
+
+    assert not claims["Ateuchus candezei"].material_examined_venezuela
+
+
+@pytest.mark.parametrize(
+    "boundary",
+    [
+        Paragraph(text="3(4) Ausser dem rosaroten Basalfleck."),
+        Paragraph(text="Syphraea speciosa petulans HarOLD (nov. comb.)"),
+        Paragraph(text="Brasilapthona cryptomorpha aurulenta n. subps."),
+        Heading(level=2, text="3. GEN. STRABALA"),
+        Heading(level=2, text="x Heikertingeria avila sp. geogr."),
+    ],
+)
+def test_text_after_another_taxons_opening_is_not_attributed(boundary):
+    claims = _extract(
+        Heading(level=2, text="Syphraea bordoni n. sp."),
+        Paragraph(text="Negra, superficie brillante."),
+        boundary,
+        Paragraph(text="Venezuela, Miranda: El Jarillo, 1500 m."),
+    )
+
+    assert not claims["Syphraea bordoni"].material_examined_venezuela
+
+
+def test_marker_heading_does_not_merge_into_section_labels():
+    claims = _extract(Heading(level=2, text="Material examined"), Heading(level=2, text="Paralectotype"))
+
+    assert claims == {}

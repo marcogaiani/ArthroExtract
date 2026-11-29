@@ -893,6 +893,74 @@ the full corpus afterward per established practice.
   Drupal taxonomy export: 38 rows, none an exact name already on file.
   Earlier subspecies imports into arthropoda.net should be checked.
 
+## Exporters moved to the Chrysomelidae feed model (2026-11-28)
+
+The arthropoda.net data model is obsolete as an export target; both sites will
+run the chrysomelidae-drupal code. This supersedes the exporter formats
+described under Phase 1 above (Zotero CSV, Manual Tags, taxonomy terms).
+
+- All four exporters write the columns of the feed types in
+  chrysomelidae-drupal's `config/sync`.
+- They export only what the target site lacks, read from a snapshot
+  (`scripts/pull_site_snapshot.py` -> `data/site/`). Site records may have
+  been corrected by hand, so they are linked to, never re-sent.
+- Identifiers are deterministic. Checklist GUIDs are kept; per-document
+  reference keys are pinned in `data/metadata/document_references.csv`.
+- Names that look like another spelling of a site or checklist name are held
+  in a `*_held.csv` for the curator instead of being exported.
+- Not yet verified by a real import. `sherborn/taxonomy/ancestry.py` is now
+  used only by its own test.
+
+## Extractor fixes from 1977_Separata_193 (2026-11-29)
+
+German paper, mixed-case "Venezuela, State: ..." locality lists, headings
+split or unread by docling. Venezuela-flagged claims for it: 3 -> 35, and the
+one wrong attribution (*Alagoasa cribriceps* given the next account's record)
+is gone.
+
+- Reads: authored or marked trinomial headings, "Gen."/"Género" banners,
+  headings split from their author or "n. sp.", abbreviated-genus new
+  subspecies, "*Name" headings, the state-level locality list.
+- Ends an account at: key couplets and dot leaders, unreadable new-taxon or
+  "(n. comb.)" lines, "N. GEN. X" and "sp. geogr." headings, bare trinomial
+  lines. Literature citations are not locality lists.
+- Re-diffed all 31 documents. Most changes elsewhere remove text that
+  belonged to another taxon, chiefly in the Libro Azul volumes. Additions
+  were spot-checked, not all verified against pages.
+- Five country records already on the Chrysomelidae site come from that
+  contamination and need removing by hand: *Disonycha glabrata* (Brasil),
+  *Omophoita aequatorialis variabilis* (Bolivia, Colombia), *Exora olivacea*
+  (Colombia), *Hecataeus nirguus* (Panama). *Dircema nigripennis
+  rortundicolle* (Venezuela) in the old combined feed is also wrong.
+
+**Still open:**
+- Species that appear only inside identification keys get no claim, so their
+  localities are dropped (*Walterianella*, *Capraita* keys in 193).
+- *Strabala scutellaris* (193): "in Venezuela weit verbreitet:" is not read.
+- Unclaimed accounts: *Syphraea speciosa petulans* (1978_Separata_194_0/195),
+  *Brasilaphthona cryptomorpha aurulenta* (1985, Libro Azul).
+- Country lists in German ("Brasilien", "Kolumbien") are not read.
+
+## All recorded countries in the geography feed (2026-11-29)
+
+Curator's rule: Venezuela stays the target, but each taxon needs its wider
+distribution, above all when it is called endemic.
+
+- Claims carry `countries`: distribution text, type locality, and locality
+  lists in the account (not prose, citations or collection addresses).
+  German, French and old Guiana spellings are recognized.
+- The feed now reads `*_claims.csv`: one row per country for every taxon
+  recorded from Venezuela or already on the site. Species inherit their
+  subspecies' countries.
+- A Venezuela row is `endemic` only if the paper or the checklist `endemic`
+  column says so and no other country is known; otherwise the row is flagged
+  "CHECK". None of the four rebuilt documents' taxa has a checklist label.
+- Existing site records are never re-sent, so their status stays `native`.
+
+**Still open:** a taxon whose only Venezuela mention is a country list is not
+yet Venezuela-flagged, so the taxa feed does not offer it; its geography row
+is marked "CHECK". Brazilian states are not exported as regions.
+
 ## Phase 2 — Additional document sources
 
 Deferred until Phase 1 runs reliably end-to-end. All sources are meant to

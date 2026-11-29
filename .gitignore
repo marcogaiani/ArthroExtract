@@ -40,5 +40,8 @@ data/input/
 # Pipeline output (regenerable from data/md + data/taxonomy)
 data/output/
 
+# What the target Drupal site holds (scripts/pull_site_snapshot.py)
+data/site/
+
 # Temporary files
 *.tmp

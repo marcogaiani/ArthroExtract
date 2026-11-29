@@ -4,81 +4,99 @@ import csv
 import sys
 from pathlib import Path
 
-from sherborn.exporters.citation_text import format_citation_text
+from export_common import (
+    DEFAULT_OUTPUT_DIR,
+    REPO_ROOT,
+    claim_paths,
+    documents,
+    load_site,
+    warn_unmatched_taxa,
+)
+from sherborn.exporters.site_snapshot import load_checklist_endemic
 from sherborn.exporters.taxon_geography import (
     DEFAULT_OCCURRENCE_STATUS,
     TAXON_GEOGRAPHY_FIELDNAMES,
     build_taxon_geography_rows,
+    recorded_countries,
 )
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_OUTPUT_DIR = REPO_ROOT / "data" / "output"
-
-
-def _default_venezuela_claim_paths() -> list[Path]:
-    return sorted(DEFAULT_OUTPUT_DIR.glob("*_venezuela_claims.csv"))
+CHECKLIST_CSV = REPO_ROOT / "data" / "taxonomy" / "venezuela_taxa.csv"
 
 
 def main() -> None:
     if len(sys.argv) < 2:
         print("Usage:")
-        print("    python scripts/export_taxon_geography.py <output_csv> [venezuela_claims_csv ...]")
+        print("    python scripts/export_taxon_geography.py <output_csv> [claims_csv ...]")
         print(
-            f"    With no venezuela_claims_csv given, reads every *_venezuela_claims.csv in "
-            f"{DEFAULT_OUTPUT_DIR}, pairing each with its sibling <name>.bib for the 'source' "
-            "column. Matches the real, already-in-production feed format at "
-            "~/Projects/chrysomelidae-drupal/web/sites/default/files/feeds/geo/*.csv: "
-            "';'-delimited, taxon/source matched by label, not guid. This is still a v1 review "
-            f"file: region/geo are always blank and occurrence_status defaults to "
-            f"{DEFAULT_OCCURRENCE_STATUS!r} for every row -- both need a manual pass against "
-            "the trailing _review_evidence column (safe for Feeds to ignore) before import."
+            f"    With no claims_csv given, reads every *_claims.csv in "
+            f"{DEFAULT_OUTPUT_DIR} (excluding *_venezuela_claims.csv), pairing each with "
+            "its <name>.bib for the 'source' column. Writes the ';'-delimited 'Taxa por "
+            "Geografia' feed: every recorded country of each taxon recorded from Venezuela "
+            "or already on the site, only for records the site doesn't hold yet. This is "
+            "a review file: occurrence_status defaults "
+            f"to {DEFAULT_OCCURRENCE_STATUS!r} and region may be blank -- check both "
+            "against the trailing _review_evidence column (which Feeds ignores)."
         )
         sys.exit(1)
 
     output_path = Path(sys.argv[1])
-    claim_paths = [Path(p) for p in sys.argv[2:]] or _default_venezuela_claim_paths()
-    if not claim_paths:
-        print(f"No venezuela_claims CSVs found in {DEFAULT_OUTPUT_DIR}", file=sys.stderr)
-        sys.exit(1)
+    paths = [Path(p) for p in sys.argv[2:]] or claim_paths("_claims.csv")
+    if not paths:
+        sys.exit(f"No claims CSVs found in {DEFAULT_OUTPUT_DIR}")
 
+    site = load_site()
     rows: list[dict] = []
-    seen_sources: dict[str, str] = {}  # source -> claims filename, for dedup warnings
-    for claims_path in claim_paths:
-        doc_prefix = claims_path.name[: -len("_venezuela_claims.csv")]
-        bib_path = claims_path.with_name(doc_prefix + ".bib")
-        if not bib_path.exists():
-            print(f"warning: no .bib found for {claims_path.name} -- skipping", file=sys.stderr)
-            continue
+    loaded = []
+    for path, _, source in documents(paths, "_claims.csv", site):
+        with path.open(encoding="utf-8", newline="") as f:
+            loaded.append((path, source, list(csv.DictReader(f))))
 
-        source = format_citation_text(bib_path.read_text(encoding="utf-8"))
-        if not source:
-            print(
-                f"warning: {bib_path.name} has no resolved author+year+title "
-                "(no DOI ever matched) -- skipping, nothing to match a source against",
-                file=sys.stderr,
-            )
-            continue
+    # Endemism is judged against every country known from any source: the
+    # claims being exported and the records already on the site.
+    known: dict[str, set[str]] = {}
+    for _, _, claim_rows in loaded:
+        for name, countries in recorded_countries(claim_rows).items():
+            known.setdefault(name.lower(), set()).update(countries)
+    spelled = {r.lower(): r for c in known.values() for r in c}
+    for taxon, region, _ in site.distributions:
+        if region:
+            known.setdefault(taxon, set()).add(spelled.get(region, region.title()))
+    endemic = load_checklist_endemic(CHECKLIST_CSV)
 
-        # Same underlying paper can exist twice in the corpus under two
-        # filenames (e.g. scarabaeidae/2677-Article_Text -- same DOI, see
-        # docs/roadmap.md) -- without this, both copies would double every
-        # row for that document.
-        existing_source = seen_sources.get(source)
-        if existing_source is not None:
-            print(
-                f"warning: {claims_path.name} has the same source as "
-                f"{existing_source} -- skipping as a duplicate",
-                file=sys.stderr,
-            )
-            continue
-        seen_sources[source] = claims_path.name
-
-        with claims_path.open(encoding="utf-8", newline="") as f:
-            claim_rows = list(csv.DictReader(f))
-
-        doc_rows = build_taxon_geography_rows(claim_rows, source=source)
+    for path, source, claim_rows in loaded:
+        doc_rows = build_taxon_geography_rows(
+            claim_rows,
+            source,
+            site.distributions,
+            on_site=site.has_taxon,
+            endemic_labels=endemic,
+            known_countries=known,
+        )
         rows.extend(doc_rows)
-        print(f"{claims_path.name}: {len(doc_rows)} geography rows")
+        status = "" if source.on_site else " -- reference not on the site yet"
+        print(f"{path.name}: {len(doc_rows)} new geography rows{status}")
+
+    warn_unmatched_taxa(rows, site)
+    unknown = sorted({r["region"] for r in rows if r["region"] and r["region"].lower() not in site.regions})
+    if unknown:
+        print(
+            f"warning: regions not defined on the site: {', '.join(unknown)}",
+            file=sys.stderr,
+        )
+    blank = sum(not r["region"] for r in rows)
+    if blank:
+        print(f"warning: {blank} rows have no region -- fill in or delete them", file=sys.stderr)
+
+    conflicts = sorted(
+        {r["taxon"] for r in rows if "CHECK: labelled endemic" in r["_review_evidence"]}
+    )
+    if conflicts:
+        print(
+            f"warning: {len(conflicts)} taxa labelled endemic are recorded outside "
+            f"Venezuela: {', '.join(conflicts)}",
+            file=sys.stderr,
+        )
+    print(f"{sum(r['occurrence_status'] == 'endemic' for r in rows)} rows marked endemic")
 
     with output_path.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=TAXON_GEOGRAPHY_FIELDNAMES, delimiter=";")

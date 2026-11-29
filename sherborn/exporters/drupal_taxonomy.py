@@ -1,45 +1,49 @@
 from __future__ import annotations
 
 import sys
+from difflib import get_close_matches
 from typing import Iterable
-from uuid import uuid4
 
-from sherborn.taxonomy.ancestry import TaxonAncestry
+from sherborn.exporters.site_snapshot import SiteSnapshot, stable_uuid
 
-DRUPAL_FIELDNAMES = [
-    "position",
-    "term_guid",
-    "term_name",
-    "parent_term",
-    "guid_parent",
-    "author",
-    "rank_",
-    "nomenclatorial_status",
-    "curators",
+# The columns of the "Taxon" feed type
+# (config/sync/feeds.feed_type.taxon.yml in ~/Projects/chrysomelidae-drupal),
+# ","-delimited. parent/synonym_of/basionym are matched by taxon name,
+# citation by citation_text.
+TAXON_FIELDNAMES = [
+    "name",
+    "guid",
+    "rank",
+    "authority",
+    "parent",
+    "nomenclatural_status",
+    "synonym_of",
+    "synonymy_type",
+    "basionym",
+    "citation",
 ]
 
-# Linnaean order, used only to sequence "position" so a parent row always
-# precedes any child row in this same batch that references it via
-# parent_term -- required for a sequential Drupal import of terms that
-# don't exist yet. Ranks not in this table (e.g. subspecies) sort last.
+# Linnaean order, so that a parent row always precedes any child row that
+# references it by name -- a sequential import can only resolve parents it has
+# already created. These are the ids of the site's rank entities.
 _RANK_ORDER = {
-    "superfamily": 0,
-    "family": 1,
-    "subfamily": 2,
-    "tribe": 3,
-    "genus": 4,
-    "species": 5,
-    "subspecies": 6,
-}
-
-_RANK_DISPLAY = {
-    "superfamily": "Superfamily",
-    "family": "Family",
-    "subfamily": "Subfamily",
-    "tribe": "Tribe",
-    "genus": "Genus",
-    "species": "Species",
-    "subspecies": "Subspecies",
+    rank: position
+    for position, rank in enumerate(
+        [
+            "class",
+            "order",
+            "suborder",
+            "superfamily",
+            "family",
+            "subfamily",
+            "tribe",
+            "subtribe",
+            "genus",
+            "subgenus",
+            "species",
+            "subspecies",
+        ]
+    )
 }
 
 
@@ -51,53 +55,44 @@ def _author_field(authorship: str, year: str) -> str:
     return authorship or year
 
 
-def build_drupal_rows(
-    claim_rows: Iterable[dict], curator: str, ancestry: TaxonAncestry
-) -> list[dict]:
+# How alike two names must be to be treated as spellings of one another.
+_VARIANT_CUTOFF = 0.9
+
+HELD_FIELDNAMES = TAXON_FIELDNAMES + ["held_because"]
+
+
+def build_taxon_rows(
+    claim_rows: Iterable[dict],
+    site: SiteSnapshot,
+    checklist: dict[tuple[str, str], str] | None = None,
+) -> tuple[list[dict], list[dict]]:
     """
-    Build rows for a Drupal taxonomy-term import CSV (arthropoda.net) from
-    claim dicts shaped like scripts/export_taxon_claims.py's FIELDNAMES.
+    Rows for names the target site doesn't hold yet, from claim dicts shaped
+    like scripts/export_taxon_claims.py's FIELDNAMES.
 
-    Scope: only claims with gazetteer_status == "new" -- names not already
-    in arthropoda.net's own taxon CSV -- AND mentions_venezuela == "True".
-    Claims already matched there (known/possible_match) are excluded,
-    since re-exporting them with a freshly generated term_guid would
-    create duplicate terms on import. The mentions_venezuela requirement
-    matters just as much: a document can introduce plenty of "new"
-    (not-yet-catalogued) names that have nothing to do with Venezuela --
-    e.g. a South American Coreidae paper with new country records for
-    Peru/Paraguay/French Guiana only -- and arthropoda.net is a
-    Venezuela-specific taxonomy backbone, not a general Neotropical one.
-    Synonym-status claims (taxonomic_status == "synonym") ARE included,
-    exported with nomenclatorial_status="Synonym" rather than "Accepted".
+    Returns (rows to import, rows held for the curator).
 
-    Ancestor backfill: a qualifying claim's parent_term must resolve to
-    *something* on import -- either an existing arthropoda.net term
-    (checked via `ancestry`) or another row in this same batch. A species
-    can qualify (new + Venezuela) while its own genus claim doesn't (the
-    genus row itself often has mentions_venezuela=False even though a
-    species under it is Venezuela-relevant) -- if that genus is also
-    absent from arthropoda.net, it's pulled in here too, inherited from
-    the species that needs it, climbing as many levels as the claims data
-    supports (genus -> tribe -> family -> ...). If a parent_name has
-    neither an existing arthropoda.net term nor a claim row to pull in,
-    the chain is broken -- reported to stderr rather than silently
-    importing a species whose parent_term will fail to resolve.
+    Scope: claims with mentions_venezuela == "True" and a name absent from the
+    site, whether or not the checklist already has it. Names on the site are
+    never re-exported: the feed would update them, overwriting hand
+    corrections, or duplicate them under a second guid.
 
-    guid_parent: arthropoda.net's taxon-page Views filter reads the
-    parent's GUID straight out of the URL, so parent_term (a name) isn't
-    enough on its own -- every row also gets guid_parent, resolved either
-    from `ancestry` (an already-existing arthropoda.net term) or from the
-    term_guid freshly generated for that parent's own row earlier in this
-    same batch (rows are emitted parent-before-child, so the lookup is
-    always populated by the time a child needs it). Left blank, with a
-    warning to stderr, if neither source has it.
+    A name is held back instead when it looks like another spelling of a site
+    or checklist name, when the site has its guid under a different name, or when its
+    parent is held -- importing any of these risks a second record.
 
-    Deduplicates by (scientific_name lowercased, rank) since the same new
-    name can be extracted from more than one document -- first occurrence
-    wins. A later occurrence with different authorship or parent_name is
-    a real data conflict, not just a duplicate, so it's reported to
-    stderr rather than silently dropped.
+    A qualifying claim's parent must be on the site or in this batch, so a new
+    parent is pulled in from the claims even without its own Venezuela mention,
+    as many levels up as the claims support. A broken chain is reported to
+    stderr: the feed would import that row with a blank parent.
+
+    The guid is the checklist's (`checklist`: (lowercased name, rank) to
+    guid). A name the checklist lacks gets one derived from rank and name, so
+    re-running the export, or importing into a second site, gives the same
+    record the same guid.
+
+    Duplicates by (name, rank) keep the first occurrence; a later one with
+    different authorship or parent is reported as a conflict.
     """
     all_rows = list(claim_rows)
     by_name: dict[str, dict] = {}
@@ -112,7 +107,21 @@ def build_drupal_rows(
     def _try_include(row: dict) -> bool:
         scientific_name = (row.get("scientific_name") or "").strip()
         rank = (row.get("rank") or "").strip().lower()
-        if not scientific_name or not rank:
+        if not scientific_name or not rank or site.has_taxon(scientific_name):
+            return False
+        confidence = row.get("confidence")
+        if (
+            confidence
+            and float(confidence) != 1.0
+            and not row.get("gazetteer_status")
+        ):
+            return False  # INCOMPLETE fragment, not a real species name.
+        if rank not in _RANK_ORDER:
+            print(
+                f"warning: {scientific_name!r} has rank {rank!r}, which the "
+                "site doesn't define -- skipped",
+                file=sys.stderr,
+            )
             return False
 
         key = (scientific_name.lower(), rank)
@@ -146,8 +155,8 @@ def build_drupal_rows(
             return
 
         parent_name = (row.get("parent_name") or "").strip()
-        if not parent_name or ancestry.known(parent_name):
-            return  # no parent, or Drupal already has this ancestor
+        if not parent_name or site.has_taxon(parent_name):
+            return  # no parent, or the site already has this ancestor
 
         parent_row = by_name.get(parent_name.lower())
         if parent_row is None:
@@ -156,71 +165,80 @@ def build_drupal_rows(
         _include_with_ancestors(parent_row, _chain | {scientific_name.lower()})
 
     for row in all_rows:
-        if row.get("gazetteer_status") != "new":
-            continue
         if (row.get("mentions_venezuela") or "").strip().lower() != "true":
             continue
         _include_with_ancestors(row)
 
     for parent_name, child_name in sorted(unresolved):
         print(
-            f"warning: {child_name!r}'s parent {parent_name!r} is new to "
-            "arthropoda.net but has no claim data of its own (no "
-            "family/order extracted) -- resolve its ancestor chain "
-            "manually before import",
+            f"warning: {child_name!r}'s parent {parent_name!r} is neither on "
+            "the site nor in the claims -- it would import with a blank "
+            "parent; add the parent first",
             file=sys.stderr,
         )
 
+    # Accepted names first, so a synonym's synonym_of can resolve.
     ordered = sorted(
         picked.values(),
         key=lambda r: (
-            _RANK_ORDER.get((r.get("rank") or "").strip().lower(), 99),
+            r.get("taxonomic_status") == "synonym",
+            _RANK_ORDER[(r.get("rank") or "").strip().lower()],
             (r.get("scientific_name") or "").strip().lower(),
         ),
     )
 
-    out_rows = []
-    guid_by_name: dict[str, str] = {}
-    missing_guid: set[tuple[str, str]] = set()
-    for position, row in enumerate(ordered, start=1):
+    checklist = checklist or {}
+    # A site name that the claims spell exactly is a taxon in its own right
+    # (a sibling subspecies, say), not a variant spelling of a missing one.
+    candidates = [n for n in site.taxa if n not in by_name]
+    names_by_guid = {
+        record["guid"]: record["name"]
+        for records in site.taxa.values()
+        for record in records
+        if record.get("guid")
+    }
+
+    out_rows: list[dict] = []
+    held: dict[str, dict] = {}  # lowercased name -> row
+    for row in ordered:
         rank = (row.get("rank") or "").strip().lower()
-        term_name = (row.get("scientific_name") or "").strip()
+        name = (row.get("scientific_name") or "").strip()
         parent_name = (row.get("parent_name") or "").strip()
-        term_guid = str(uuid4())
-        guid_by_name[term_name.lower()] = term_guid
+        # A synonym claim's parent_name is the accepted name it is listed
+        # under; the site records that as both parent and synonym_of.
+        is_synonym = row.get("taxonomic_status") == "synonym"
+        listed_guid = checklist.get((name.lower(), rank))
+        guid = listed_guid or stable_uuid("taxon", rank, name)
 
-        guid_parent = ""
-        if parent_name:
-            guid_parent = guid_by_name.get(parent_name.lower()) or ancestry.guid_of(
-                parent_name
-            ) or ""
-            if not guid_parent and (parent_name, term_name) not in unresolved:
-                missing_guid.add((parent_name, term_name))
+        out = {
+            "name": name,
+            "guid": guid,
+            "rank": rank,
+            "authority": _author_field(
+                row.get("authorship", ""), row.get("year_authorship", "")
+            ),
+            "parent": parent_name,
+            "nomenclatural_status": "invalid" if is_synonym else "accepted",
+            "synonym_of": parent_name if is_synonym else "",
+            "synonymy_type": "",
+            "basionym": "",
+            "citation": "",
+        }
 
-        out_rows.append(
-            {
-                "position": position,
-                "term_guid": term_guid,
-                "term_name": term_name,
-                "parent_term": parent_name,
-                "guid_parent": guid_parent,
-                "author": _author_field(
-                    row.get("authorship", ""), row.get("year_authorship", "")
-                ),
-                "rank_": _RANK_DISPLAY.get(rank, rank.capitalize()),
-                "nomenclatorial_status": "Synonym"
-                if row.get("taxonomic_status") == "synonym"
-                else "Accepted",
-                "curators": curator,
-            }
-        )
+        similar = get_close_matches(name.lower(), candidates, n=1, cutoff=_VARIANT_CUTOFF)
+        reason = ""
+        if guid in names_by_guid:
+            reason = f"the site has this guid as {names_by_guid[guid]!r}"
+        elif similar:
+            reason = f"similar to the site's {site.taxa[similar[0]][0]['name']!r}"
+        elif not listed_guid and row.get("gazetteer_status") == "possible_match":
+            reason = f"similar to the checklist's {row.get('gazetteer_match')!r}"
+        elif parent_name.lower() in held:
+            reason = f"its parent {parent_name!r} is held"
 
-    for parent_name, child_name in sorted(missing_guid):
-        print(
-            f"warning: {child_name!r}'s parent {parent_name!r} is in "
-            "venezuela_taxa.csv without a usable GUID (blank cell or "
-            "homonym) -- guid_parent left blank, fix manually before import",
-            file=sys.stderr,
-        )
+        if reason:
+            held[name.lower()] = {**out, "held_because": reason}
+        else:
+            out_rows.append(out)
 
-    return out_rows
+    return out_rows, list(held.values())

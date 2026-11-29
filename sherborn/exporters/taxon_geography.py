@@ -1,17 +1,13 @@
 from __future__ import annotations
 
-from uuid import uuid4
+import re
+from typing import Callable
 
+from sherborn.exporters.site_snapshot import DocumentReference, stable_uuid
 from sherborn.taxonomy.countries import find_countries
 
-# Matches the chrysomelidae_taxon Drupal module's `distribution` entity
-# (taxon <-> region junction: src/Entity/Distribution.php in
-# ~/Projects/chrysomelidae-drupal) -- "Taxa por Geografia" in the Drupal
-# UI. Column order/names and the ";" delimiter (see
-# scripts/export_taxon_geography.py) match the real, already-in-production
-# feed files at web/sites/default/files/feeds/geo/*.csv: `taxon`/`region`/
-# `source` are matched by label (scientific name / region name / citation
-# text), not by guid -- there is no guid lookup in this module on purpose.
+# The columns of the "Taxa por Geografia" feed type, ";"-delimited: `taxon`,
+# `region` and `source` are matched by name / region name / citation_text.
 #
 # `region` is auto-filled by scanning distribution_text for known country
 # names (sherborn.taxonomy.countries), one row per country found -- the
@@ -45,24 +41,74 @@ _EVIDENCE_FIELDS = [
     ("distribution_text", "distribution"),
     ("literature_text", "literature record"),
     ("subspecies_venezuela", "inherited from subspecies"),
+    ("countries", "countries recorded"),
 ]
+
+# A catalogue's own statement: "Venezuela (endemic)."
+_STATED_ENDEMIC_RE = re.compile(
+    r"Venezuela\s*\(\s*end[e\u00e9]mi(?:c|ca|co)\s*\)", re.IGNORECASE
+)
+_NO_RECORD = ("", "false")
+
+
+def recorded_countries(claim_rows: list[dict]) -> dict[str, list[str]]:
+    """
+    Taxon name to every country its claims record: its own accounts plus, as
+    for Venezuela, those of its subspecies. Synonyms pass nothing up and
+    refuted records count for nothing.
+    """
+    found: dict[str, dict[str, None]] = {}
+    for row in claim_rows:
+        name = row.get("scientific_name", "").strip()
+        if not name or row.get("venezuela_reliability") == "erroneous":
+            continue
+        listed = [c.strip() for c in (row.get("countries") or "").split(";") if c.strip()]
+        listed += find_countries(row.get("distribution_text", ""))
+        if (
+            "True" in (
+                row.get("material_examined_venezuela"),
+                row.get("described_from_venezuela"),
+            )
+            or row.get("subspecies_venezuela")
+        ):
+            listed.append("Venezuela")
+        names = [name]
+        if row.get("rank") == "subspecies" and row.get("taxonomic_status") != "synonym":
+            names.append(row.get("parent_name", "").strip())
+        for taxon in filter(None, names):
+            found.setdefault(taxon, {}).update(dict.fromkeys(listed))
+    return {name: list(countries) for name, countries in found.items()}
 
 
 def build_taxon_geography_rows(
-    venezuela_claim_rows: list[dict],
-    source: str,
+    claim_rows: list[dict],
+    source: DocumentReference,
+    existing: set[tuple[str, str, str]] = frozenset(),
+    *,
+    on_site: Callable[[str], bool] = lambda name: False,
+    endemic_labels: dict[str, str] | None = None,
+    known_countries: dict[str, set[str]] | None = None,
 ) -> list[dict]:
     """
-    One row per Venezuela-flagged claim that carries at least one piece of
-    locality text -- reads the same `*_venezuela_claims.csv` shape
-    export_taxon_claims.py already writes, so callers should pass those
-    rows (not the unfiltered `*_claims.csv`). `source` is the citation-text
-    string (see sherborn.exporters.citation_text) for the document all of
-    these claims came from.
+    One row per taxon and recorded country, from a document's `*_claims.csv`
+    rows. A taxon gets rows if this document records it from Venezuela or it
+    is already on the site (`on_site`); others have nothing to attach to.
+    Records already on the site (`existing`: lowercased taxon, lowercased
+    region, reference key) are left alone.
+
+    A Venezuela row is marked endemic when the document says so or the
+    checklist labels the taxon (`endemic_labels`: lowercased name to area)
+    and no other country is known for it (`known_countries`: lowercased name
+    to countries from every source). Otherwise the conflict is noted in
+    _review_evidence for the curator.
     """
     rows: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    countries_of = recorded_countries(claim_rows)
+    endemic_labels = endemic_labels or {}
+    known_countries = known_countries or {}
 
-    for claim_row in venezuela_claim_rows:
+    for claim_row in claim_rows:
         confidence = claim_row.get("confidence")
         if (
             confidence
@@ -75,7 +121,15 @@ def build_taxon_geography_rows(
             continue
 
         scientific_name = claim_row.get("scientific_name", "").strip()
-        if not scientific_name:
+        if not scientific_name or claim_row.get("venezuela_reliability") == "erroneous":
+            continue
+
+        countries = countries_of.get(scientific_name, [])
+        in_venezuela = (
+            "Venezuela" in countries
+            or claim_row.get("mentions_venezuela") == "True"
+        )
+        if not in_venezuela and not on_site(scientific_name):
             continue
 
         evidence = " | ".join(
@@ -83,31 +137,58 @@ def build_taxon_geography_rows(
             for field, label in _EVIDENCE_FIELDS
             if claim_row.get(field)
         )
-        if not evidence:
+        if not evidence and not countries:
             continue  # nothing for a human to resolve into a region/geo from.
+        # A Venezuela record with no country recognized stays visible as a
+        # blank-region review row.
+        regions = countries or [""]
 
-        countries = find_countries(claim_row.get("distribution_text", ""))
-        if not countries and "True" in (
-            claim_row.get("material_examined_venezuela"),
-            claim_row.get("described_from_venezuela"),
-        ):
-            # Locality-list monographs give only "VENEZUELA, Estado: ..." in
-            # material examined / type locality, no country-range prose.
-            countries = ["Venezuela"]
-        if claim_row.get("subspecies_venezuela") and "Venezuela" not in countries:
-            countries = [*countries, "Venezuela"]
-        regions = countries or [""]  # fall back to one blank-region review row.
+        key = scientific_name.lower()
+        elsewhere = sorted(
+            (set(countries) | set(known_countries.get(key, ()))) - {"Venezuela"}
+        )
+        label = endemic_labels.get(key)
+        stated = bool(
+            _STATED_ENDEMIC_RE.search(claim_row.get("distribution_text") or "")
+        )
 
         for region in regions:
+            if (key, region.lower(), source.key) in existing:
+                continue
+            if (scientific_name, region) in seen:
+                continue
+            seen.add((scientific_name, region))
+            status = DEFAULT_OCCURRENCE_STATUS
+            note = ""
+            if (label or stated) and region in ("Venezuela", ""):
+                basis = "this document" if stated else f"checklist: {label}"
+                if elsewhere:
+                    note = (
+                        f"CHECK: labelled endemic ({basis}) but also recorded "
+                        f"from {', '.join(elsewhere)} | "
+                    )
+                elif region:
+                    status = "endemic"
+                    note = f"endemic per {basis} | "
+            elif label or stated:
+                note = (
+                    "CHECK: labelled endemic "
+                    f"({'this document' if stated else 'checklist: ' + label}) "
+                    "but this record is outside Venezuela | "
+                )
+            if region == "Venezuela" and claim_row.get("mentions_venezuela") == "False":
+                note = "CHECK: Venezuela read from a country list only | " + note
             rows.append(
                 {
-                    "uuid": str(uuid4()),
+                    "uuid": stable_uuid(
+                        "distribution", scientific_name, source.key, region
+                    ),
                     "taxon": scientific_name,
                     "region": region,
                     "geo": "",
-                    "occurrence_status": DEFAULT_OCCURRENCE_STATUS,
-                    "source": source,
-                    "_review_evidence": evidence,
+                    "occurrence_status": status,
+                    "source": source.citation_text,
+                    "_review_evidence": note + evidence,
                 }
             )
 

@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import csv
-from pathlib import Path
-
-from sherborn.exporters.drupal_taxonomy import build_drupal_rows
-from sherborn.taxonomy.ancestry import TaxonAncestry
+from sherborn.exporters.drupal_taxonomy import TAXON_FIELDNAMES, build_taxon_rows
+from sherborn.exporters.site_snapshot import SiteSnapshot
 
 
 def _row(**overrides) -> dict:
@@ -22,110 +19,117 @@ def _row(**overrides) -> dict:
     return base
 
 
-def _ancestry(tmp_path: Path, rows: list[tuple] = []) -> TaxonAncestry:
-    # Each row is (term_name, rank, parent_term) or, for guid_parent
-    # tests, (term_name, rank, parent_term, guid).
-    csv_path = tmp_path / "taxa.csv"
-    with csv_path.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(["guid", "term_name", "rank_", "parent_term"])
-        for row in rows:
-            term_name, rank, parent_term = row[0], row[1], row[2]
-            guid = row[3] if len(row) > 3 else ""
-            writer.writerow([guid, term_name, rank, parent_term])
-    return TaxonAncestry(csv_path)
+def _site(*names: str) -> SiteSnapshot:
+    return SiteSnapshot(taxa={n.lower(): [{"name": n}] for n in names})
 
 
-def test_includes_new_venezuela_claim(tmp_path):
-    rows = build_drupal_rows([_row()], curator="Curator", ancestry=_ancestry(tmp_path))
+def _rows(claim_rows, site, checklist=None):
+    return build_taxon_rows(claim_rows, site, checklist)[0]
+
+
+def test_includes_new_venezuela_claim_in_feed_columns():
+    rows = _rows([_row()], _site("Genusa"))
 
     assert len(rows) == 1
-    assert rows[0]["term_name"] == "Genusa speciesa"
-    assert rows[0]["nomenclatorial_status"] == "Accepted"
+    assert list(rows[0]) == TAXON_FIELDNAMES
+    assert rows[0]["name"] == "Genusa speciesa"
+    assert rows[0]["rank"] == "species"
+    assert rows[0]["authority"] == "Author, 2020"
+    assert rows[0]["parent"] == "Genusa"
+    assert rows[0]["nomenclatural_status"] == "accepted"
+    assert rows[0]["synonym_of"] == ""
 
 
-def test_excludes_claim_not_mentioning_venezuela(tmp_path):
-    # Real bug: a document can extract genuine new-to-the-backbone taxa
-    # that have nothing to do with Venezuela (e.g. new country records
-    # for Peru/Paraguay/French Guiana only). Those must not become
-    # arthropoda.net taxonomy-term proposals just because they're absent
-    # from the existing CSV.
-    rows = build_drupal_rows(
-        [_row(scientific_name="Acidomeria cincticornis", mentions_venezuela="False")],
-        curator="Curator",
-        ancestry=_ancestry(tmp_path),
-    )
+def test_excludes_claim_not_mentioning_venezuela():
+    rows = _rows([_row(mentions_venezuela="False")], _site())
 
     assert rows == []
 
 
-def test_excludes_claim_already_in_backbone(tmp_path):
-    rows = build_drupal_rows(
-        [_row(gazetteer_status="known")], curator="Curator", ancestry=_ancestry(tmp_path)
+def test_checklist_name_missing_from_the_site_keeps_the_checklist_guid():
+    rows = _rows(
+        [_row(gazetteer_status="known")],
+        _site("Genusa"),
+        {("genusa speciesa", "species"): "checklist-guid"},
     )
+
+    assert rows[0]["guid"] == "checklist-guid"
+
+
+def test_excludes_incomplete_fragment():
+    rows = _rows([_row(confidence="0.4", gazetteer_status="")], _site("Genusa"))
 
     assert rows == []
 
 
-def test_synonym_claim_included_with_synonym_status(tmp_path):
-    rows = build_drupal_rows(
-        [_row(taxonomic_status="synonym")], curator="Curator", ancestry=_ancestry(tmp_path)
+def test_variant_spelling_of_a_site_name_is_held_with_its_children():
+    subspecies = _row(
+        scientific_name="Genusa speciesi speciesi",
+        rank="subspecies",
+        parent_name="Genusa speciesi",
+    )
+    species = _row(scientific_name="Genusa speciesi")
+
+    rows, held = build_taxon_rows(
+        [species, subspecies], _site("Genusa", "Genusa speciesy")
     )
 
-    assert len(rows) == 1
-    assert rows[0]["nomenclatorial_status"] == "Synonym"
+    assert rows == []
+    assert [r["name"] for r in held] == [
+        "Genusa speciesi",
+        "Genusa speciesi speciesi",
+    ]
+    assert "Genusa speciesy" in held[0]["held_because"]
+    assert "parent" in held[1]["held_because"]
 
 
-def test_genus_already_in_backbone_is_not_duplicated(tmp_path):
-    # The common case: a new species of an already-catalogued genus. The
-    # genus doesn't need its own row, but guid_parent must still resolve
-    # -- the site's Views filter reads that GUID out of the URL, so a
-    # name-only parent_term isn't enough to link to the existing term.
-    ancestry = _ancestry(tmp_path, [("Genusa", "Genus", "", "guid-genusa")])
-
-    rows = build_drupal_rows([_row()], curator="Curator", ancestry=ancestry)
-
-    assert len(rows) == 1
-    assert rows[0]["term_name"] == "Genusa speciesa"
-    assert rows[0]["parent_term"] == "Genusa"
-    assert rows[0]["guid_parent"] == "guid-genusa"
-
-
-def test_new_genus_is_pulled_in_even_without_its_own_venezuela_mention(tmp_path):
-    # The real bug this fixes: a species claim qualifies (new + Venezuela)
-    # but its genus's own claim row has mentions_venezuela=False (typical
-    # -- the genus heading itself carries no locality text) and would
-    # otherwise be silently dropped, leaving the species' parent_term
-    # pointing at a term that doesn't exist anywhere.
-    genus_row = _row(
-        scientific_name="Genusa",
-        rank="genus",
-        parent_name="",
-        mentions_venezuela="False",
-        gazetteer_status="new",
-    )
-    species_row = _row()
-
-    rows = build_drupal_rows(
-        [genus_row, species_row], curator="Curator", ancestry=_ancestry(tmp_path)
+def test_similar_site_name_the_claims_also_spell_is_a_separate_taxon():
+    rows = _rows(
+        [_row(scientific_name="Genusa speciesi"), _row(scientific_name="Genusa speciesy")],
+        _site("Genusa", "Genusa speciesy"),
     )
 
-    names = {r["term_name"] for r in rows}
-    assert names == {"Genusa", "Genusa speciesa"}
-    genus_out = next(r for r in rows if r["term_name"] == "Genusa")
-    assert genus_out["rank_"] == "Genus"
-    # Parent-before-child, required for a sequential Drupal import.
-    species_out = next(r for r in rows if r["term_name"] == "Genusa speciesa")
-    assert genus_out["position"] < species_out["position"]
-    # The genus is new too, so its own term_guid (not an existing
-    # arthropoda.net GUID) is what the species' guid_parent must carry.
-    assert species_out["guid_parent"] == genus_out["term_guid"]
-    assert genus_out["guid_parent"] == ""  # no parent of its own
+    assert [r["name"] for r in rows] == ["Genusa speciesi"]
 
 
-def test_climbs_multiple_new_ranks(tmp_path):
-    # Genus and tribe both new-to-site: the species pulls in its genus,
-    # which in turn pulls in its tribe.
+def test_guid_the_site_holds_under_another_name_is_held():
+    site = SiteSnapshot(
+        taxa={"renamed": [{"name": "Renamed", "guid": "g1"}], "genusa": [{"name": "Genusa"}]}
+    )
+
+    rows, held = build_taxon_rows([_row()], site, {("genusa speciesa", "species"): "g1"})
+
+    assert rows == []
+    assert "Renamed" in held[0]["held_because"]
+
+
+def test_excludes_name_already_on_the_site():
+    # The claims can predate an import: the site is the final word.
+    rows = _rows([_row()], _site("Genusa", "Genusa speciesa"))
+
+    assert rows == []
+
+
+def test_guid_is_stable_across_runs():
+    first = _rows([_row()], _site("Genusa"))
+    second = _rows([_row(authorship="Other")], _site("Genusa"))
+
+    assert first[0]["guid"] == second[0]["guid"]
+
+
+def test_synonym_points_at_its_accepted_name():
+    rows = _rows(
+        [_row(taxonomic_status="synonym", parent_name="Genusa acceptoa")],
+        _site("Genusa acceptoa"),
+    )
+
+    assert rows[0]["nomenclatural_status"] == "invalid"
+    assert rows[0]["synonym_of"] == "Genusa acceptoa"
+    assert rows[0]["parent"] == "Genusa acceptoa"
+
+
+def test_new_parents_are_pulled_in_and_listed_first():
+    # The tribe and genus headings carry no locality text of their own.
     tribe_row = _row(
         scientific_name="Tribea", rank="tribe", parent_name="", mentions_venezuela="False"
     )
@@ -135,44 +139,30 @@ def test_climbs_multiple_new_ranks(tmp_path):
         parent_name="Tribea",
         mentions_venezuela="False",
     )
-    species_row = _row()
 
-    rows = build_drupal_rows(
-        [tribe_row, genus_row, species_row],
-        curator="Curator",
-        ancestry=_ancestry(tmp_path),
-    )
+    rows = _rows([_row(), genus_row, tribe_row], _site())
 
-    assert {r["term_name"] for r in rows} == {"Tribea", "Genusa", "Genusa speciesa"}
+    assert [r["name"] for r in rows] == ["Tribea", "Genusa", "Genusa speciesa"]
 
 
-def test_unresolvable_ancestor_warns_but_does_not_crash(tmp_path, capsys):
-    # Genus is new-to-site but has no claim row of its own anywhere in the
-    # batch (e.g. the extractor never produced a genus-level claim) --
-    # the species is still exported, but the gap must be surfaced.
-    rows = build_drupal_rows([_row()], curator="Curator", ancestry=_ancestry(tmp_path))
+def test_unresolvable_ancestor_warns_but_does_not_crash(capsys):
+    rows = _rows([_row()], _site())
 
     assert len(rows) == 1
-    assert rows[0]["guid_parent"] == ""
-    err = capsys.readouterr().err
-    assert "Genusa" in err
-    assert "no claim data of its own" in err
-    # Already covered by the "no claim data" warning above -- a second,
-    # near-duplicate "guid_parent left blank" warning would just be noise.
-    assert "guid_parent left blank" not in err
+    assert "neither on the site nor in the claims" in capsys.readouterr().err
 
 
-def test_known_ancestor_without_guid_warns_separately(tmp_path, capsys):
-    # Genus already exists in venezuela_taxa.csv (so no new row is
-    # needed) but its guid cell is blank -- a data-quality issue in the
-    # reference CSV, distinct from an unresolvable ancestor chain, so it
-    # gets its own warning rather than being silently swallowed.
-    ancestry = _ancestry(tmp_path, [("Genusa", "Genus", "")])  # no guid
+def test_rank_the_site_does_not_define_is_skipped(capsys):
+    rows = _rows([_row(rank="section")], _site("Genusa"))
 
-    rows = build_drupal_rows([_row()], curator="Curator", ancestry=ancestry)
+    assert rows == []
+    assert "rank" in capsys.readouterr().err
 
-    assert len(rows) == 1
-    assert rows[0]["guid_parent"] == ""
-    err = capsys.readouterr().err
-    assert "Genusa" in err
-    assert "guid_parent left blank" in err
+
+def test_variant_of_a_checklist_name_is_held():
+    row = _row(gazetteer_status="possible_match", gazetteer_match="Genusa speciosa")
+
+    rows, held = build_taxon_rows([row], _site("Genusa"))
+
+    assert rows == []
+    assert "Genusa speciosa" in held[0]["held_because"]

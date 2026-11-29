@@ -56,6 +56,8 @@ class TaxonClaim(Claim):
     literature_text: str | None = None
     literature_venezuela: bool | None = None
     synonymy_text: str | None = None
+    # Every country the account records the taxon from, canonical spelling.
+    countries: list[str] = field(default_factory=list)
     # Species only: subspecies in the same document whose Venezuela records
     # this species inherits. Kept as names so the claim stays traceable to
     # the accounts that actually carry the evidence.

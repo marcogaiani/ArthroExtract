@@ -4,12 +4,14 @@ import csv
 from pathlib import Path
 
 from sherborn.bibliography.extractor import parse_bibtex_entry
-from sherborn.exporters.drupal_bibliography import (
-    ZOTERO_FIELDNAMES,
-    build_bibliography_row,
-    build_manual_tags,
+from sherborn.exporters.citation_text import format_citation_text
+from sherborn.exporters.drupal_bibliography import build_reference_row
+from sherborn.exporters.site_snapshot import (
+    SNAPSHOT_FILES,
+    DocumentReference,
+    SiteSnapshot,
+    resolve_reference,
 )
-from sherborn.taxonomy.ancestry import TaxonAncestry
 
 # Real DOI-negotiated record (1137_Leavengood_2025.bib) whose citekey
 # contains a stray comma-separated second token before any real field --
@@ -62,139 +64,81 @@ def test_parse_bibtex_entry_handles_misc_stub():
     assert "author" not in fields
 
 
-def test_build_bibliography_row_maps_fields():
-    row = build_bibliography_row(
-        bibtex_text=_CLEAN_BIBTEX,
-        tags=["Order", "Ferreira genus"],
-        fallback_identifier="fallback",
+def test_reference_row_has_the_feed_columns():
+    reference = DocumentReference("ABCD2345", "Ferreira GS. 2026. Title.", "en", False)
+
+    row = build_reference_row(_CLEAN_BIBTEX, reference)
+
+    assert list(row) == ["Key", "authors", "titulo", "citation_text", "Date", "idioma"]
+    assert row["Key"] == "ABCD2345"
+    assert row["authors"] == "Ferreira, Gabriel S.; Roza, André Silva"
+    assert row["titulo"] == "A revised morphology-based phylogeny"
+    assert row["citation_text"] == "Ferreira GS. 2026. Title."
+    assert row["Date"] == "2026"
+    assert row["idioma"] == "en"
+
+
+def test_resolve_new_reference_is_deterministic():
+    first = resolve_reference("doc", _CLEAN_BIBTEX, SiteSnapshot(), {})
+    second = resolve_reference("doc", _CLEAN_BIBTEX, SiteSnapshot(), {})
+
+    assert first == second
+    assert len(first.key) == 8
+    assert not first.on_site
+
+
+def test_pinned_reference_on_site_uses_the_sites_citation_text():
+    site = SiteSnapshot(references={"SITEKEY1": "Hand corrected citation."})
+    pins = {"doc": {"key": "SITEKEY1", "language": "es"}}
+
+    reference = resolve_reference("doc", _CLEAN_BIBTEX, site, pins)
+
+    assert reference == DocumentReference(
+        "SITEKEY1", "Hand corrected citation.", "es", True
     )
 
-    assert set(row.keys()) == set(ZOTERO_FIELDNAMES)
-    assert row["Item Type"] == "journalArticle"
-    assert row["Publication Title"] == "Arthropod Systematics & Phylogeny"
-    assert row["Publication Year"] == "2026"
-    assert row["Date"] == "2026-03"
-    assert row["DOI"] == "10.3897/asp.84.e154913"
-    assert row["Manual Tags"] == "Order; Ferreira genus"
-    assert len(row["Key"]) == 8
+
+def test_unpinned_reference_is_recognised_by_its_citation_text():
+    citation = format_citation_text(_CLEAN_BIBTEX)
+    site = SiteSnapshot(references={"OTHERKEY": citation})
+
+    reference = resolve_reference("doc", _CLEAN_BIBTEX, site, {})
+
+    assert reference.key == "OTHERKEY"
+    assert reference.on_site
 
 
-def test_build_bibliography_row_key_is_deterministic():
-    row1 = build_bibliography_row(_CLEAN_BIBTEX, [], "fallback")
-    row2 = build_bibliography_row(_CLEAN_BIBTEX, [], "fallback")
+def test_pinned_key_is_kept_for_a_site_without_the_reference():
+    pins = {"doc": {"key": "SITEKEY1", "language": "es"}}
 
-    assert row1["Key"] == row2["Key"]
+    reference = resolve_reference("doc", _CLEAN_BIBTEX, SiteSnapshot(), pins)
 
-
-def test_build_bibliography_row_degrades_gracefully_with_no_bibtex():
-    row = build_bibliography_row(
-        bibtex_text=None, tags=["Some species"], fallback_identifier="doc123"
-    )
-
-    assert row["Item Type"] == "journalArticle"
-    assert row["Manual Tags"] == "Some species"
-    assert row["Title"] == ""
-    assert row["Key"]
+    assert reference.key == "SITEKEY1"
+    assert not reference.on_site
 
 
-def _write_taxa_csv(path: Path, rows: list[tuple[str, str, str]]) -> None:
-    with path.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(["term_name", "rank_", "parent_term"])
-        for term_name, rank, parent_term in rows:
-            writer.writerow([term_name, rank, parent_term])
+def test_document_without_metadata_or_site_record_is_unresolved():
+    assert resolve_reference("doc", None, SiteSnapshot(), {}) is None
 
 
-def test_build_manual_tags_expands_known_species_to_ancestors(tmp_path):
-    csv_path = tmp_path / "taxa.csv"
-    _write_taxa_csv(
-        csv_path,
-        [
-            ("Mantodea", "Order", ""),
-            ("Acanthopidae", "Family", "Mantodea"),
-            ("Tithrone", "Genus", "Acanthopidae"),
-            ("Tithrone laeta", "Species", "Tithrone"),
-        ],
-    )
-    ancestry = TaxonAncestry(csv_path)
-    claim_rows = [
-        {
-            "scientific_name": "Tithrone laeta",
-            "parent_name": "Tithrone",
-            "mentions_venezuela": "True",
-        }
-    ]
+def test_site_snapshot_loads_what_the_pull_script_writes(tmp_path):
+    rows = {
+        "taxa.csv": ["Genusa", "guid-1", "genus"],
+        "references.csv": ["KEY", "Citation; with separator"],
+        "taxon_references.csv": ["Genusa", "KEY", "other"],
+        "distributions.csv": ["Genusa", "Venezuela", "KEY"],
+        "regions.csv": ["Venezuela"],
+    }
+    for name, header in SNAPSHOT_FILES.items():
+        with (tmp_path / name).open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(header)
+            writer.writerow(rows[name])
 
-    tags = build_manual_tags(claim_rows, ancestry)
+    site = SiteSnapshot.load(tmp_path)
 
-    assert set(tags) == {"Tithrone laeta", "Tithrone", "Acanthopidae", "Mantodea"}
-
-
-def test_build_manual_tags_expands_new_species_via_known_genus(tmp_path):
-    # gazetteer_status "new" (species itself absent from the backbone
-    # CSV) but the genus is already catalogued -- the species' own tag
-    # plus the genus's real ancestor chain should both surface.
-    csv_path = tmp_path / "taxa.csv"
-    _write_taxa_csv(
-        csv_path,
-        [
-            ("Mantodea", "Order", ""),
-            ("Acanthopidae", "Family", "Mantodea"),
-            ("Tithrone", "Genus", "Acanthopidae"),
-        ],
-    )
-    ancestry = TaxonAncestry(csv_path)
-    claim_rows = [
-        {
-            "scientific_name": "Tithrone brandnewi",
-            "parent_name": "Tithrone",
-            "mentions_venezuela": "True",
-        }
-    ]
-
-    tags = build_manual_tags(claim_rows, ancestry)
-
-    assert set(tags) == {"Tithrone brandnewi", "Tithrone", "Acanthopidae", "Mantodea"}
-
-
-def test_build_manual_tags_dedupes_and_sorts_case_insensitively(tmp_path):
-    csv_path = tmp_path / "taxa.csv"
-    _write_taxa_csv(csv_path, [])
-    ancestry = TaxonAncestry(csv_path)
-    claim_rows = [
-        {"scientific_name": "beta", "parent_name": "", "mentions_venezuela": "True"},
-        {"scientific_name": "Alpha", "parent_name": "", "mentions_venezuela": "True"},
-        {"scientific_name": "beta", "parent_name": "", "mentions_venezuela": "True"},
-    ]
-
-    tags = build_manual_tags(claim_rows, ancestry)
-
-    assert tags == ["Alpha", "beta"]
-
-
-def test_build_manual_tags_excludes_non_venezuela_claims(tmp_path):
-    # Real bug: a document can extract genuine taxonomic content that has
-    # nothing to do with Venezuela at all (e.g. a South American Coreidae
-    # paper with new country records for Peru/Paraguay/French Guiana
-    # only). Those claims must not contribute tags, or the bibliography
-    # entry ends up linked to taxon pages the paper never actually
-    # discusses in a Venezuela context.
-    csv_path = tmp_path / "taxa.csv"
-    _write_taxa_csv(csv_path, [])
-    ancestry = TaxonAncestry(csv_path)
-    claim_rows = [
-        {
-            "scientific_name": "Acidomeria cincticornis",
-            "parent_name": "Acidomeria",
-            "mentions_venezuela": "False",
-        },
-        {
-            "scientific_name": "Vilga serrulata",
-            "parent_name": "Vilga",
-            "mentions_venezuela": "False",
-        },
-    ]
-
-    tags = build_manual_tags(claim_rows, ancestry)
-
-    assert tags == []
+    assert site.has_taxon("genusa")
+    assert site.references == {"KEY": "Citation; with separator"}
+    assert ("genusa", "KEY", "other") in site.taxon_references
+    assert ("genusa", "venezuela", "KEY") in site.distributions
+    assert site.regions == {"venezuela"}
